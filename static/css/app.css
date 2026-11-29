@@ -373,3 +373,11 @@ body.in-call {
   top: calc(18px + env(safe-area-inset-top));
   right: 18px;
 }
+
+/* "Tap to hear" — shown only if the phone blocked call sound */
+.call-tap {
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 3;
+  border: 0; border-radius: 999px; padding: 12px 22px; font-weight: 700;
+  background: #fff; color: #d81b60; box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
+}
+.call-tap[hidden] { display: none; }

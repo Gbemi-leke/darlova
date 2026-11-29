@@ -895,7 +895,8 @@ def call_start(request):
     call = Call.objects.create(match=match, caller=me, callee=other, video=as_bool(d.get("video")), offer=d["sdp"])
     from . import push
     push.send(other, f"{me.display_name} is calling…", "Tap to answer the " + ("video" if call.video else "voice") + " call",
-              url=f"/messages/?id={match.pk}&call={call.pk}", tag=f"call-{call.pk}")
+              url=f"/messages/?id={match.pk}&call={call.pk}", tag=f"call-{call.pk}",
+              urgent=True, ttl=Call.RING_SECONDS, extra={"call": call.pk})
     return ok(call=_call_json(call, me))
 
 

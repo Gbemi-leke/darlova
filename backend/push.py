@@ -20,7 +20,7 @@ def enabled():
     return bool(getattr(settings, "VAPID_PUBLIC_KEY", "") and getattr(settings, "VAPID_PRIVATE_KEY", ""))
 
 
-def _send(subs, payload):
+def _send(subs, payload, ttl=60 * 60 * 24, urgency="normal"):
     from pywebpush import WebPushException, webpush
 
     from .models import PushSubscription
@@ -33,8 +33,10 @@ def _send(subs, payload):
                 data=data,
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
                 vapid_claims={"sub": settings.VAPID_SUBJECT},
-                ttl=60 * 60 * 24,
+                ttl=ttl,
                 timeout=10,
+                # "high" wakes a sleeping phone straight away (calls, messages); "normal" can be held back to save battery
+                headers={"Urgency": urgency},
             )
             PushSubscription.objects.filter(pk=sub.pk).update(last_used=timezone.now())
         except WebPushException as e:
@@ -47,7 +49,7 @@ def _send(subs, payload):
             log.exception("Push failed for %s", sub.user_id)
 
 
-def send(users, title, body, url="/discover/", tag=None, badge_count=None):
+def send(users, title, body, url="/discover/", tag=None, badge_count=None, urgent=False, ttl=None, extra=None):
     """Send a push to every device of `users` (a user, a list or a queryset). Runs in the background."""
     if not enabled():
         return
@@ -66,8 +68,10 @@ def send(users, title, body, url="/discover/", tag=None, badge_count=None):
         "icon": static("images/app/icon-192.png"),
         "badge": static("images/app/icon-192.png"),
         "count": badge_count,
+        **(extra or {}),
     }
+    opts = {"ttl": ttl or 60 * 60 * 24, "urgency": "high" if urgent else "normal"}
     if getattr(settings, "PUSH_SYNC", False):  # tests
-        _send(subs, payload)
+        _send(subs, payload, **opts)
     else:
-        threading.Thread(target=_send, args=(subs, payload), daemon=True).start()
+        threading.Thread(target=_send, args=(subs, payload), kwargs=opts, daemon=True).start()

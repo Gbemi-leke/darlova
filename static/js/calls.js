@@ -7,9 +7,9 @@
    - Incoming calls ring on any dashboard page.
    ========================================================= */
 (function () {
-  var RING_POLL = 4000, CALL_POLL = 1000;
+  var RING_POLL = 2500, CALL_POLL = 1000, CONNECT_TIMEOUT = 25000;
   var pc = null, local = null, call = null, pollTimer = null, ringTimer = null, ringTone = null,
-    lastSignal = 0, startedAt = null, clock = null, iceServers = null, pendingCandidates = [], outbox = [], facing = 'user',
+    lastSignal = 0, startedAt = null, clock = null, iceServers = null, pendingCandidates = [], outbox = [], facing = 'user', connectTimer = null, reconnecting = false,
     declined = {};
 
   function csrf() { return $('meta[name="csrf-token"]').attr('content'); }
@@ -39,8 +39,9 @@
     if ($('#callScreen').length) return $('#callScreen');
     return $(
       '<div class="call-screen" id="callScreen" hidden role="dialog" aria-label="Call">' +
-        '<video id="remoteVideo" autoplay playsinline></video>' +
-        '<audio id="remoteAudio" autoplay></audio>' +
+        '<video id="remoteVideo" autoplay playsinline muted></video>' +
+        '<audio id="remoteAudio" autoplay playsinline></audio>' +
+        '<button type="button" class="call-tap" id="callTap" hidden><i class="bi bi-volume-up-fill"></i> Tap to hear</button>' +
         '<div class="call-who"><img id="callAvatar" class="call-avatar" alt=""><div class="call-name" id="callName"></div>' +
         '<div class="call-state" id="callState"></div></div>' +
         '<video id="localVideo" autoplay playsinline muted></video>' +
@@ -108,28 +109,50 @@
       else outbox.push(e.candidate.toJSON());
     };
     pc.ontrack = function (e) {
-      var stream = e.streams[0];
-      $('#remoteVideo')[0].srcObject = stream;
-      $('#remoteAudio')[0].srcObject = stream;
-      $('#remoteVideo')[0].play && $('#remoteVideo')[0].play().catch(function () {});
+      var stream = e.streams[0] || new MediaStream([e.track]);
+      // Sound plays through the <audio> element (the video element stays muted, so there's no echo).
+      var v = $('#remoteVideo')[0], a = $('#remoteAudio')[0];
+      if (v.srcObject !== stream) { v.srcObject = stream; v.play().catch(function () {}); }
+      if (a.srcObject !== stream) { a.srcObject = stream; playAudio(); }
     };
-    pc.onconnectionstatechange = function () {
+    // connectionState is missing on some older iPhones, so watch the ICE state too.
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = function () {
       if (!pc) return;
-      if (pc.connectionState === 'connected') connected();
-      if (pc.connectionState === 'failed') {
-        setState("Couldn't connect. Your networks may block calls.");
-        setTimeout(function () { hangUp(true); }, 2500);
-      }
+      var st = pc.connectionState || pc.iceConnectionState;
+      if (st === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') connected();
+      else if (st === 'disconnected' && startedAt) { reconnecting = true; setState('Reconnecting…'); }
+      else if (st === 'failed') failed();
     };
   }
+  function playAudio() {
+    var a = $('#remoteAudio')[0];
+    if (!a || !a.srcObject) return;
+    a.muted = false;
+    var p = a.play();
+    if (p && p.catch) p.then(function () { $('#callTap').prop('hidden', true); })
+      .catch(function () { $('#callTap').prop('hidden', false); }); // the phone blocked sound until a tap
+  }
+  function failed() {
+    if (!call) return;
+    setState("Couldn't connect the call. Check your internet and try again.");
+    setTimeout(function () { hangUp(true); }, 3000);
+  }
+  function waitForConnection() {
+    clearTimeout(connectTimer);
+    connectTimer = setTimeout(function () { if (call && !startedAt) failed(); }, CONNECT_TIMEOUT);
+  }
   function connected() {
+    clearTimeout(connectTimer);
+    reconnecting = false;
+    if (clock) return;
     ring(false);
+    playAudio();
     $('#callScreen').addClass('connected');
     startedAt = startedAt || Date.now();
     clearInterval(clock);
     clock = setInterval(function () {
       var s = Math.round((Date.now() - startedAt) / 1000);
-      setState(Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2));
+      if (!reconnecting) setState(Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2));
     }, 1000);
   }
   function addCandidates(list) {
@@ -150,6 +173,7 @@
         pc.setRemoteDescription({ type: 'answer', sdp: r.answer }).then(flushCandidates);
         setState('Connecting…');
         ring(false);
+        waitForConnection();
       }
       addCandidates(r.candidates || []);
       if (['declined', 'missed', 'ended', 'cancelled'].indexOf(r.status) > -1) {
@@ -191,7 +215,7 @@
   /* ---------------- incoming ---------------- */
   var incoming = null;
   function checkIncoming() {
-    if (call || document.hidden) return;
+    if (call) return;
     $.getJSON('/api/calls/incoming/').done(function (r) {
       if (!r.call || call || declined[r.call.id]) return;
       incoming = r.call;
@@ -205,6 +229,8 @@
     var c = incoming;
     if (!c) return;
     ring(false);
+    // Unlock sound now, while we still have the tap (some phones block audio started later).
+    try { var a = $('#remoteAudio')[0]; a.muted = true; a.play().catch(function () {}); } catch (e) {}
     $('#callScreen').removeClass('ringing-in');
     setState('Connecting…');
     clearInterval(pollTimer);
@@ -224,6 +250,7 @@
       });
     }).then(function () {
       pollTimer = setInterval(poll, CALL_POLL);
+      waitForConnection();
       poll();
     }).catch(function (e) {
       var msg = (e && e.responseJSON && e.responseJSON.error) || (e && e.message) || 'Could not answer.';
@@ -247,7 +274,9 @@
   function cleanup(delay) {
     ring(false);
     clearInterval(pollTimer);
-    clearInterval(clock);
+    clearInterval(clock); clock = null;
+    clearTimeout(connectTimer);
+    $('#callTap').prop('hidden', true);
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     if (local) { local.getTracks().forEach(function (t) { t.stop(); }); local = null; }
     var ended = call;
@@ -262,6 +291,7 @@
 
   /* ---------------- controls ---------------- */
   $(document).on('click', '#ccEnd', function () { hangUp(false); });
+  $(document).on('click', '#callTap', playAudio);
   $(document).on('click', '#ccAccept', accept);
   $(document).on('click', '#ccDecline', decline);
   $(document).on('click', '#ccMute', function () {
@@ -297,6 +327,10 @@
     if (!$('body').hasClass('app-shell') || !window.RTCPeerConnection) return;
     checkIncoming();
     setInterval(checkIncoming, RING_POLL);
+    // A call push arrived: ring straight away.
+    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.type === 'incoming-call') checkIncoming();
+    });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) checkIncoming(); });
   });
 })();

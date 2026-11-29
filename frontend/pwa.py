@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.views.decorators.cache import cache_control
 
-APP_VERSION = "4"  # bump to make every installed app refresh its offline cache
+APP_VERSION = "5"  # bump to make every installed app refresh its offline cache
 
 
 @cache_control(max_age=3600)
@@ -23,7 +23,7 @@ def manifest(request):
         "scope": "/",
         "display": "standalone",
         "orientation": "portrait",
-        "background_color": "#1a0d22",
+        "background_color": "#fdf2f8",
         "theme_color": "#D81B60",
         "icons": [
             {"src": static("images/app/icon-192.png"), "sizes": "192x192", "type": "image/png", "purpose": "any"},
@@ -149,20 +149,28 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
   const title = d.title || 'Darlova';
-  e.waitUntil(Promise.all([
-    self.registration.showNotification(title, {
-      body: d.body || '',
-      icon: d.icon,
-      badge: d.badge,
-      tag: d.tag || undefined,          // a new message from the same chat replaces the old alert
-      renotify: !!d.tag,
-      data: { url: d.url || '/discover/' },
-    }),
-    // red number on the app icon (where the phone supports it)
-    (d.count != null && self.navigator && 'setAppBadge' in self.navigator)
-      ? (d.count ? self.navigator.setAppBadge(d.count) : self.navigator.clearAppBadge()).catch(() => {})
-      : Promise.resolve(),
-  ]));
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
+    // A call: tell any open Darlova window to ring right now instead of waiting for its next check.
+    if (d.call) wins.forEach((w) => w.postMessage({ type: 'incoming-call', call: d.call }));
+    // If Darlova is open on screen it rings by itself, so no notification is needed.
+    if (d.call && wins.some((w) => w.focused || w.visibilityState === 'visible')) return;
+    return Promise.all([
+      self.registration.showNotification(title, {
+        body: d.body || '',
+        icon: d.icon,
+        badge: d.badge,
+        tag: d.tag || undefined,          // a new message from the same chat replaces the old alert
+        renotify: !!d.tag,
+        requireInteraction: !!d.call,     // calls stay on screen until answered or dismissed
+        vibrate: d.call ? [400, 200, 400, 200, 400] : undefined,
+        data: { url: d.url || '/discover/' },
+      }),
+      // red number on the app icon (where the phone supports it)
+      (d.count != null && self.navigator && 'setAppBadge' in self.navigator)
+        ? (d.count ? self.navigator.setAppBadge(d.count) : self.navigator.clearAppBadge()).catch(() => {})
+        : Promise.resolve(),
+    ]);
+  }));
 });
 
 self.addEventListener('notificationclick', (e) => {

@@ -239,7 +239,7 @@ def notify(user, kind, text, actor=None, link="", push_body=None, push_tag=None)
         body = {"like": "Open Darlova to see who.", "super": "Someone really wants to meet you. Open Darlova to see who."}.get(kind, text)
     c = unread_counts(user)
     push.send(user, title, body, url=link or "/notifications/", tag=push_tag or kind,
-              badge_count=c["unread_messages"] + c["unread_notifications"])
+              badge_count=c["unread_messages"] + c["unread_notifications"], urgent=kind in ("msg", "match"))
 
 
 @transaction.atomic
