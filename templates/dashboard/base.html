@@ -9,7 +9,7 @@
   <!-- Page styles -->
   {% block extra_css %}{% endblock %}
 </head>
-<body class="app-shell">
+<body class="app-shell" data-ring="{% static 'sounds/ring.mp3' %}" data-ringback="{% static 'sounds/ringback.mp3' %}">
   {% include "partials/loader.html" %}
   <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
 

@@ -8,7 +8,7 @@
    ========================================================= */
 (function () {
   var RING_POLL = 2500, CALL_POLL = 1000, CONNECT_TIMEOUT = 25000;
-  var pc = null, local = null, call = null, pollTimer = null, ringTimer = null, ringTone = null,
+  var pc = null, local = null, call = null, pollTimer = null, ringTimer = null,
     lastSignal = 0, startedAt = null, clock = null, iceServers = null, pendingCandidates = [], outbox = [], facing = 'user', connectTimer = null, reconnecting = false,
     declined = {};
 
@@ -74,29 +74,52 @@
     $('body').removeClass('in-call');
   }
 
-  /* ringing sound (made in the browser, no file needed) */
-  function ring(on) {
+  /* ---------------- ringing sounds ----------------
+     Phones only let a page play sound after the member has tapped something, so the
+     two tones are "unlocked" on the first tap anywhere in the app. After that an
+     incoming call can ring by itself. */
+  var tones = {};
+  function tone(kind) {
+    if (tones[kind]) return tones[kind];
+    var src = document.body.getAttribute(kind === 'in' ? 'data-ring' : 'data-ringback');
+    if (!src) return null;
+    var a = new Audio(src);
+    a.loop = true; a.preload = 'auto'; a.setAttribute('playsinline', '');
+    return (tones[kind] = a);
+  }
+  function unlockTones() {
+    ['in', 'out'].forEach(function (k) {
+      var a = tone(k);
+      if (!a || a._unlocked) return;
+      a.muted = true;
+      var p = a.play();
+      if (p && p.then) p.then(function () {
+        if (a._ringing) { a.muted = false; return; }   // a call started while unlocking
+        a.pause(); a.currentTime = 0; a.muted = false; a._unlocked = true;
+      }).catch(function () {});
+    });
+  }
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, unlockTones, { capture: true, passive: true });
+  });
+  function ring(on, kind) {
     clearInterval(ringTimer);
-    if (ringTone) { try { ringTone.close(); } catch (e) {} ringTone = null; }
+    ['in', 'out'].forEach(function (k) {
+      var a = tones[k];
+      if (a) { a._ringing = false; a.pause(); try { a.currentTime = 0; } catch (e) {} }
+    });
+    if (navigator.vibrate) navigator.vibrate(0);
     if (!on) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      ringTone = new Ctx();
-      var beep = function () {
-        if (!ringTone) return;
-        [0, 0.25].forEach(function (t) {
-          var o = ringTone.createOscillator(), g = ringTone.createGain();
-          o.frequency.value = 880; o.connect(g); g.connect(ringTone.destination);
-          g.gain.setValueAtTime(0.0001, ringTone.currentTime + t);
-          g.gain.exponentialRampToValueAtTime(0.15, ringTone.currentTime + t + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, ringTone.currentTime + t + 0.2);
-          o.start(ringTone.currentTime + t); o.stop(ringTone.currentTime + t + 0.22);
-        });
-        if (navigator.vibrate) navigator.vibrate([300, 200, 300]);
-      };
-      beep();
-      ringTimer = setInterval(beep, 2000);
-    } catch (e) {}
+    var a = tone(kind);
+    if (a) {
+      a._ringing = true; a.muted = false;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});  // not unlocked yet: the call screen still shows
+    }
+    if (kind === 'in' && navigator.vibrate) {
+      navigator.vibrate([400, 200, 400]);
+      ringTimer = setInterval(function () { navigator.vibrate([400, 200, 400]); }, 3000);
+    }
   }
 
   /* ---------------- WebRTC ---------------- */
@@ -242,7 +265,7 @@
       call = r.call;
       outbox.splice(0).forEach(function (c) { post('/api/calls/' + call.id + '/signal/', { candidate: c }); });
       setState('Ringing…');
-      ring(true);
+      ring(true, 'out');
       pollTimer = setInterval(poll, CALL_POLL);
     }).catch(function (e) {
       var msg = (e && e.responseJSON && e.responseJSON.error) || (e && e.message) || 'Could not start the call.';
@@ -260,7 +283,7 @@
       incoming = r.call;
       call = r.call;
       show(r.call, (r.call.video ? 'Video' : 'Voice') + ' call…', true);
-      ring(true);
+      ring(true, 'in');
       pollTimer = setInterval(poll, CALL_POLL * 2); // notices if the caller hangs up
     });
   }
