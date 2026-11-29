@@ -381,3 +381,5 @@ body.in-call {
   background: #fff; color: #d81b60; box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
 }
 .call-tap[hidden] { display: none; }
+.cc[hidden] { display: none; }
+.cc.on { background: #fff; color: #d81b60; }

@@ -5,13 +5,12 @@
     opacity:0;pointer-events:none;transition:opacity .25s ease}
   [data-bs-theme=dark] #pageLoader{background:radial-gradient(circle at 50% 40%,#2a1636 0%,#1a0d22 70%)}
   #pageLoader.show{opacity:1;pointer-events:auto}
-  html.pl-first #pageLoader{animation:plIn .2s ease .15s forwards}
+  html.pl-first #pageLoader{opacity:1;pointer-events:auto;transition:none}
   #pageLoader .pl-mark{position:relative;width:76px;height:76px}
   #pageLoader .pl-mark img{width:76px;height:76px;border-radius:22px;display:block;position:relative;
     box-shadow:0 12px 32px rgba(216,27,96,.35);animation:plBeat 1.1s ease-in-out infinite}
   #pageLoader .pl-mark:before{content:"";position:absolute;inset:0;border-radius:24px;
     background:linear-gradient(135deg,#e91e63,#7c3aed);animation:plRing 1.1s ease-out infinite}
-  @keyframes plIn{to{opacity:1;pointer-events:auto}}
   @keyframes plBeat{0%,100%{transform:scale(1)}15%{transform:scale(1.1)}30%{transform:scale(.97)}45%{transform:scale(1.05)}}
   @keyframes plRing{0%{transform:scale(1);opacity:.45}100%{transform:scale(1.8);opacity:0}}
   @media (prefers-reduced-motion:reduce){#pageLoader .pl-mark img,#pageLoader .pl-mark:before{animation:none}}
@@ -20,22 +19,30 @@
 <script>
 (function () {
   var html = document.documentElement, el = document.getElementById('pageLoader'), t = null;
-  html.classList.add('pl-first');                       // first paint: fade in only if loading takes >0.15s
+  var shownAt = Date.now();
+  html.classList.add('pl-first');                       // the logo shows straight away while the page loads
   function hide() {
-    clearTimeout(t); html.classList.remove('pl-first');
-    el.classList.remove('show'); el.style.animation = 'none'; el.style.opacity = '';
+    clearTimeout(t);
+    // keep it up long enough to see one heartbeat, so it doesn't just flicker
+    var wait = Math.max(0, 450 - (Date.now() - shownAt));
+    t = setTimeout(function () {
+      el.style.transition = 'opacity .3s ease';
+      html.classList.remove('pl-first'); el.classList.remove('show');
+    }, wait);
   }
   function showSoon(e) {
     // wait a tick: if the page's own script handled the click (tabs, chats, modals), nothing is loading
     setTimeout(function () {
       if (e.defaultPrevented) return;
       clearTimeout(t);
-      t = setTimeout(function () { el.style.animation = ''; el.classList.add('show');
-        t = setTimeout(hide, 10000); }, 250);              // never stay stuck if the page didn't change
+      t = setTimeout(function () { shownAt = Date.now(); el.classList.add('show');
+        t = setTimeout(hide, 10000); }, 120);              // never stay stuck if the page didn't change
     }, 0);
   }
-  document.addEventListener('DOMContentLoaded', hide);
-  window.addEventListener('pageshow', hide);            // coming back with the Back button
+  // Hide once the page and its pictures have loaded (or after 3 seconds at most).
+  window.addEventListener('load', hide);
+  setTimeout(function () { if (html.classList.contains('pl-first')) hide(); }, 3000);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { shownAt = 0; hide(); } }); // Back button
   // Moving to another Darlova page: show the logo instead of a blank screen while it loads.
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]');

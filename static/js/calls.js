@@ -47,6 +47,7 @@
         '<video id="localVideo" autoplay playsinline muted></video>' +
         '<div class="call-controls">' +
           '<button type="button" class="cc" id="ccMute" aria-label="Mute"><i class="bi bi-mic-fill"></i></button>' +
+          '<button type="button" class="cc" id="ccSpeaker" aria-label="Speaker" hidden><i class="bi bi-volume-up-fill"></i></button>' +
           '<button type="button" class="cc" id="ccCam" aria-label="Camera off"><i class="bi bi-camera-video-fill"></i></button>' +
           '<button type="button" class="cc" id="ccFlip" aria-label="Switch camera"><i class="bi bi-arrow-repeat"></i></button>' +
           '<button type="button" class="cc end" id="ccEnd" aria-label="End call"><i class="bi bi-telephone-x-fill"></i></button>' +
@@ -132,6 +133,43 @@
     if (p && p.catch) p.then(function () { $('#callTap').prop('hidden', true); })
       .catch(function () { $('#callTap').prop('hidden', false); }); // the phone blocked sound until a tap
   }
+  /* ---------------- speaker / earpiece ----------------
+     Websites can only pick the sound output where the browser allows it (Chrome on Android and computers).
+     Elsewhere (iPhone) the button stays hidden and the phone decides. */
+  var outputs = [], outIdx = 0;
+  function isSpeaker(d) { return /speaker/i.test(d.label) && !/head|ear|bluetooth/i.test(d.label); }
+  function findOutputs() {
+    var a = $('#remoteAudio')[0];
+    if (!a || typeof a.setSinkId !== 'function' || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (list) {
+      outputs = list.filter(function (d) { return d.kind === 'audiooutput' && d.deviceId !== 'communications'; });
+      if (outputs.length < 2) { $('#ccSpeaker').prop('hidden', true); return; }
+      // voice calls start on the earpiece, video calls on the speaker (like a normal phone call)
+      var want = call && call.video;
+      var i = outputs.findIndex(function (d) { return want ? isSpeaker(d) : !isSpeaker(d) && d.deviceId !== 'default'; });
+      useOutput(i > -1 ? i : 0, true);
+      $('#ccSpeaker').prop('hidden', false);
+    }).catch(function () {});
+  }
+  function useOutput(i, quiet) {
+    var d = outputs[i], a = $('#remoteAudio')[0];
+    if (!d || !a) return;
+    a.setSinkId(d.deviceId).then(function () {
+      outIdx = i;
+      var spk = isSpeaker(d);
+      // same icon as a normal phone: the speaker button turns white when the speaker is on
+      $('#ccSpeaker').toggleClass('on', spk).attr('aria-label', spk ? 'Speaker on' : 'Speaker off');
+      if (!quiet) showToast(spk ? 'Speaker on' : (d.label || 'Sound output changed'), spk ? 'volume-up' : 'telephone');
+    }).catch(function () { if (!quiet) showToast("Couldn't switch the sound", 'volume-mute'); });
+  }
+  function toggleSpeaker() {
+    if (outputs.length < 2) return;
+    var cur = outputs[outIdx];
+    // speaker <-> earpiece if both exist; otherwise go through the list (headphones, speakers…)
+    var next = outputs.findIndex(function (d) { return isSpeaker(cur) ? !isSpeaker(d) && d.deviceId !== 'default' : isSpeaker(d); });
+    useOutput(next > -1 && next !== outIdx ? next : (outIdx + 1) % outputs.length);
+  }
+
   function failed() {
     if (!call) return;
     setState("Couldn't connect the call. Check your internet and try again.");
@@ -192,6 +230,7 @@
       return media(video).then(function (stream) {
         local = stream;
         $('#localVideo')[0].srcObject = stream;
+        findOutputs();
         peer(servers);
         return pc.createOffer();
       });
@@ -238,6 +277,7 @@
       return media(c.video).then(function (stream) {
         local = stream;
         $('#localVideo')[0].srcObject = stream;
+        findOutputs();
         peer(servers);
         return pc.setRemoteDescription({ type: 'offer', sdp: c.offer });
       });
@@ -277,6 +317,7 @@
     clearInterval(clock); clock = null;
     clearTimeout(connectTimer);
     $('#callTap').prop('hidden', true);
+    $('#ccSpeaker').prop('hidden', true).removeClass('on'); outputs = []; outIdx = 0;
     if (pc) { try { pc.close(); } catch (e) {} pc = null; }
     if (local) { local.getTracks().forEach(function (t) { t.stop(); }); local = null; }
     var ended = call;
@@ -292,6 +333,7 @@
   /* ---------------- controls ---------------- */
   $(document).on('click', '#ccEnd', function () { hangUp(false); });
   $(document).on('click', '#callTap', playAudio);
+  $(document).on('click', '#ccSpeaker', toggleSpeaker);
   $(document).on('click', '#ccAccept', accept);
   $(document).on('click', '#ccDecline', decline);
   $(document).on('click', '#ccMute', function () {
