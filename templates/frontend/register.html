@@ -41,20 +41,26 @@
             <h1 class="h3 fw-bold mb-1">Create your account</h1>
             <p class="text-muted-2 mb-4">Already have one? <a href="{% url 'login' %}" class="fw-semibold">Log in</a></p>
 
-            <div class="row g-2 mb-4">
-              <div class="col-6"><button type="button" class="btn btn-glass w-100" data-demo="Google sign-up is coming soon"><i class="bi bi-google me-1"></i> Google</button></div>
-              <div class="col-6"><button type="button" class="btn btn-glass w-100" data-demo="Apple sign-up is coming soon"><i class="bi bi-apple me-1"></i> Apple</button></div>
+            {% if social_signup %}
+            <div class="glass glass-flat p-3 mb-4 d-flex align-items-center gap-2" style="border-radius: 16px">
+              <i class="bi bi-{{ social_signup.provider }} fs-4"></i>
+              <div class="small">Signing up with {{ social_signup.provider|title }} as <strong>{{ social_signup.email }}</strong>.
+                Just finish your profile below.</div>
             </div>
-            <div class="divider mb-4">or with email</div>
+            {% else %}
+            {% include "partials/social_buttons.html" with label="Sign up" divider="or with email" %}
+            {% endif %}
 
             <div class="mb-3">
               <label class="form-label" for="rName">First name</label>
               <div class="input-icon"><i class="bi bi-person"></i><input class="form-control {% if form.first_name.errors %}is-invalid{% endif %}" id="rName" name="first_name" value="{{ form.first_name.value|default:'' }}" placeholder="What should people call you?" autocomplete="given-name" required></div>
             </div>
+            {% if not social_signup %}
             <div class="mb-3">
               <label class="form-label" for="rEmail">Email</label>
               <div class="input-icon"><i class="bi bi-envelope"></i><input type="email" class="form-control {% if form.email.errors %}is-invalid{% endif %}" id="rEmail" name="email" value="{{ form.email.value|default:'' }}" placeholder="you@example.com" autocomplete="email" required></div>
             </div>
+            {% endif %}
             <div class="mb-3">
               <label class="form-label" for="rPhone">Phone number <span class="text-muted-2 fw-normal">(optional, lets you log in with your number)</span></label>
               <div class="input-group">
@@ -62,6 +68,7 @@
                 <input type="tel" class="form-control {% if form.phone.errors %}is-invalid{% endif %}" id="rPhone" name="phone" value="{{ form.phone.value|default:'' }}" placeholder="801 234 5678" autocomplete="tel-national" style="border-radius: 0 14px 14px 0">
               </div>
             </div>
+            {% if not social_signup %}
             <div class="mb-2">
               <label class="form-label" for="rPass">Password</label>
               <div class="input-icon">
@@ -72,9 +79,10 @@
             </div>
             <div class="progress mb-1" style="height: 6px"><div class="progress-bar" id="strength" style="width: 0%"></div></div>
             <div class="small text-muted-2 mb-3" id="strengthText">Use 8+ characters with a number.</div>
+            {% endif %}
             <div class="form-check mb-1">
               <input class="form-check-input {% if form.terms.errors %}is-invalid{% endif %}" type="checkbox" id="rTerms" name="terms" {% if form.terms.value %}checked{% endif %}>
-              <label class="form-check-label small" for="rTerms">I'm 18 or older and agree to the <a href="#" data-demo="Add your Terms">Terms</a> and <a href="#" data-demo="Add your Privacy Policy">Privacy Policy</a>.</label>
+              <label class="form-check-label small" for="rTerms">I'm 18 or older and agree to the <a href="{% url 'terms' %}" target="_blank">Terms</a>, <a href="{% url 'guidelines' %}" target="_blank">Community guidelines</a> and <a href="{% url 'privacy' %}" target="_blank">Privacy Policy</a>.</label>
             </div>
           </section>
 
@@ -163,4 +171,5 @@
 </main>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'frontend/js/register.js' %}"></script>{% endblock %}
+{% block extra_js %}
+<script src="{% static 'frontend/js/social.js' %}"></script><script src="{% static 'frontend/js/register.js' %}"></script>{% endblock %}

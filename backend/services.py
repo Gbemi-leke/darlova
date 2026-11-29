@@ -272,6 +272,8 @@ def swipe(user, target, kind):
         match.save(update_fields=["seen_a", "seen_b"])
         notify(target, "match", f"{user.display_name} matched with you. Say hi!", actor=user,
                link=f"/messages/?id={match.pk}")
+        from . import emails
+        emails.send_match(target, user, match)
     return match
 
 
@@ -407,3 +409,61 @@ def send_announcement(announcement):
     announcement.sent_count = len(members)
     announcement.save(update_fields=["sent_at", "sent_count"])
     return len(members)
+
+
+# ---------------------------------------------------------------------------
+# Selfie verification
+# ---------------------------------------------------------------------------
+def latest_verification(user):
+    from .models import Verification
+    return Verification.objects.filter(user=user).first()
+
+
+def approve_verification(v):
+    from .models import Verification
+    v.status, v.reviewed_at, v.note = Verification.APPROVED, timezone.now(), ""
+    v.save(update_fields=["status", "reviewed_at", "note"])
+    p = v.user.profile
+    p.is_verified = True
+    p.save(update_fields=["is_verified"])
+    notify(v.user, "system", "You're verified! Your blue badge is now on your profile.", link="/my-profile/")
+    from . import emails
+    emails.send_verification_result(v)
+
+
+def reject_verification(v, note=""):
+    from .models import Verification
+    v.status, v.reviewed_at = Verification.REJECTED, timezone.now()
+    v.note = note or v.note or "We couldn't match your selfie to your profile photos."
+    v.save(update_fields=["status", "reviewed_at", "note"])
+    notify(v.user, "system", f"Verification not approved: {v.note} You can try again.", link="/my-profile/")
+    from . import emails
+    emails.send_verification_result(v)
+
+
+# ---------------------------------------------------------------------------
+# Moderation
+# ---------------------------------------------------------------------------
+def suspend(user, reason="Breaking the community guidelines"):
+    """Block the account: can't log in, hidden everywhere, logged out on every device."""
+    from django.contrib.sessions.models import Session
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    if hasattr(user, "profile"):
+        user.profile.suspended_reason = reason[:200]
+        user.profile.save(update_fields=["suspended_reason"])
+    for s in Session.objects.filter(expire_date__gt=timezone.now()):
+        if str(s.get_decoded().get("_auth_user_id")) == str(user.pk):
+            s.delete()
+
+
+def unsuspend(user):
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    if hasattr(user, "profile"):
+        user.profile.suspended_reason = ""
+        user.profile.save(update_fields=["suspended_reason"])
+
+
+def warn(user, text):
+    notify(user, "system", f"Warning from the Darlova team: {text}", link="/guidelines/")

@@ -1,0 +1,38 @@
+{% extends "frontend/legal/base.html" %}
+{% block title %}Contact — Darlova{% endblock %}
+{% block eyebrow %}Company{% endblock %}
+{% block page_title %}Contact us{% endblock %}
+{% block updated %}We usually reply within 1–2 working days.{% endblock %}
+{% block intro %}
+<p>Questions, feedback, account problems or a safety concern? Send us a message. To report a member, use
+<strong>Report</strong> on their profile or chat: it's the fastest way for our team to act.</p>
+{% endblock %}
+{% block body %}
+<form method="post" class="row g-3 mt-2" novalidate>
+  {% csrf_token %}
+  <div class="col-sm-6">
+    <label class="form-label" for="cName">Your name</label>
+    <input class="form-control" id="cName" name="name" maxlength="80" value="{{ form.name }}" required>
+  </div>
+  <div class="col-sm-6">
+    <label class="form-label" for="cEmail">Email</label>
+    <input class="form-control" type="email" id="cEmail" name="email" maxlength="120" value="{{ form.email }}" required>
+  </div>
+  <div class="col-12">
+    <label class="form-label" for="cTopic">Topic</label>
+    <select class="form-select" id="cTopic" name="topic">
+      {% for t in topics %}<option{% if form.topic == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-12">
+    <label class="form-label" for="cMsg">Message</label>
+    <textarea class="form-control" id="cMsg" name="message" rows="5" maxlength="3000" required>{{ form.message }}</textarea>
+  </div>
+  <div class="d-none" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>
+  <div class="col-12">
+    <button class="btn btn-brand btn-lg"><i class="bi bi-send me-1"></i> Send message</button>
+  </div>
+</form>
+<h2 id="email">Email</h2>
+<p><a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
+{% endblock %}

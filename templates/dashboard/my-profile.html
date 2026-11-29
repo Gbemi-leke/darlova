@@ -167,7 +167,7 @@
         </div>
         <ul class="list-unstyled text-start small d-grid gap-2 mb-0" id="checklist"></ul>
       </section>
-      <section class="glass p-4 reveal">
+      <section class="glass p-4 reveal" id="verifyCard">
         <div class="d-flex align-items-center gap-3">
           {% if p.is_verified %}
           <i class="bi bi-patch-check-fill fs-2" style="color: #0ea5e9"></i>
@@ -175,11 +175,21 @@
             <strong>You're verified</strong>
             <div class="small text-muted-2">Your blue badge builds trust.</div>
           </div>
+          {% elif verification.status == "pending" %}
+          <i class="bi bi-hourglass-split fs-2 text-brand"></i>
+          <div>
+            <strong>Selfie under review</strong>
+            <div class="small text-muted-2">Our team usually checks within 24 hours. We'll notify you.</div>
+          </div>
           {% else %}
           <i class="bi bi-patch-question fs-2 text-muted-2"></i>
-          <div>
-            <strong>Not verified yet</strong>
-            <div class="small text-muted-2">Our team checks new profiles. Clear photos of your face get verified faster.</div>
+          <div class="flex-grow-1">
+            <strong>Get the blue badge</strong>
+            <div class="small text-muted-2">
+              {% if verification.status == "rejected" %}Last try wasn't approved: {{ verification.note }}
+              {% else %}Take a quick selfie copying a pose. Verified profiles get more matches.{% endif %}
+            </div>
+            <button class="btn btn-brand btn-sm mt-2" id="verifyBtn"><i class="bi bi-camera me-1"></i>{% if verification.status == "rejected" %}Try again{% else %}Get verified{% endif %}</button>
           </div>
           {% endif %}
         </div>
@@ -207,6 +217,27 @@
 {% endblock %}
 
 {% block modals %}
+<!-- Selfie verification -->
+<div class="modal fade" id="verifyModal" tabindex="-1" aria-labelledby="verifyTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content p-3 text-center">
+      <div class="modal-body">
+        <h2 class="h4 fw-bold" id="verifyTitle">Copy this pose</h2>
+        <div class="pose-emoji my-3" id="poseEmoji">✌️</div>
+        <p class="fw-semibold mb-1" id="poseText"></p>
+        <p class="small text-muted-2 mb-3">Take a selfie with your face clearly visible, in good light. Only our team sees it,
+          and it's deleted 90 days after review.</p>
+        <img id="selfiePreview" class="selfie-preview mb-3" alt="" hidden>
+        <input type="file" id="selfieInput" accept="image/*" capture="user" hidden>
+        <div class="d-grid gap-2">
+          <button class="btn btn-brand btn-lg" id="takeSelfie"><i class="bi bi-camera-fill me-1"></i> Take selfie</button>
+          <button class="btn btn-glass" id="sendSelfie" hidden>Send for review</button>
+          <button class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="save-bar glass-strong" id="saveBar" role="status">
   <span class="fw-semibold">
     <i class="bi bi-pencil-square text-brand me-1"></i>

@@ -78,6 +78,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "backend.context_processors.dashboard_counts",
+                "frontend.context_processors.site",
             ],
         },
     },
@@ -213,3 +214,45 @@ LOGGING = {
 VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:hello@darlova.com")
+
+
+# ---------------------------------------------------------------------------
+# Contact and social links (shown in the footer; leave empty to hide)
+# ---------------------------------------------------------------------------
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "hello@darlova.com")
+SOCIAL_INSTAGRAM = os.environ.get("SOCIAL_INSTAGRAM", "")
+SOCIAL_TIKTOK = os.environ.get("SOCIAL_TIKTOK", "")
+SOCIAL_X = os.environ.get("SOCIAL_X", "")
+SOCIAL_FACEBOOK = os.environ.get("SOCIAL_FACEBOOK", "")
+
+
+# ---------------------------------------------------------------------------
+# Private files (verification selfies, chat photos)
+# ---------------------------------------------------------------------------
+# NOT inside MEDIA_ROOT, so the web server can never serve them directly:
+# Django checks who is asking before sending each file.
+PRIVATE_MEDIA_ROOT = BASE_DIR / "private_media"
+
+# Full address of the live site (used in email links)
+SITE_URL = os.environ.get("SITE_URL", "https://darlova.com").rstrip("/")
+
+
+# ---------------------------------------------------------------------------
+# Sign in with Google / Apple (leave empty to hide the buttons)
+# ---------------------------------------------------------------------------
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")   # e.g. 1234-abc.apps.googleusercontent.com
+APPLE_CLIENT_ID = os.environ.get("APPLE_CLIENT_ID", "")     # your Services ID, e.g. com.darlova.web
+
+
+# ---------------------------------------------------------------------------
+# Voice / video calls (WebRTC)
+# ---------------------------------------------------------------------------
+# STUN lets phones find each other. Some mobile networks also need a TURN relay to connect;
+# get TURN details from a provider (e.g. metered.ca, Cloudflare Realtime, Twilio) and put them in .env.
+ICE_SERVERS = [{"urls": [u.strip() for u in os.environ.get("STUN_URLS", "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302").split(",") if u.strip()]}]
+if os.environ.get("TURN_URLS"):
+    ICE_SERVERS.append({
+        "urls": [u.strip() for u in os.environ["TURN_URLS"].split(",") if u.strip()],
+        "username": os.environ.get("TURN_USERNAME", ""),
+        "credential": os.environ.get("TURN_CREDENTIAL", ""),
+    })

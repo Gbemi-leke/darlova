@@ -43,16 +43,10 @@
           <div class="small text-truncate" id="chatStatus"></div>
         </div>
       </a>
-      <button
-        class="btn btn-glass btn-icon d-none d-sm-inline-flex"
-        aria-label="Voice call"
-        data-demo="Connect voice calling (e.g. Agora / Twilio)">
+      <button class="btn btn-glass btn-icon" id="voiceCallBtn" aria-label="Voice call">
         <i class="bi bi-telephone"></i>
       </button>
-      <button
-        class="btn btn-glass btn-icon d-none d-sm-inline-flex"
-        aria-label="Video call"
-        data-demo="Connect video calling (e.g. Agora / Twilio)">
+      <button class="btn btn-glass btn-icon" id="videoCallBtn" aria-label="Video call">
         <i class="bi bi-camera-video"></i>
       </button>
       <div class="dropdown">
@@ -110,13 +104,10 @@
         <button type="button" class="btn btn-glass btn-icon" id="emojiBtn" aria-label="Emoji">
           <i class="bi bi-emoji-smile"></i>
         </button>
-        <button
-          type="button"
-          class="btn btn-glass btn-icon d-none d-sm-inline-flex"
-          aria-label="Attach photo"
-          data-demo="Photo sharing is coming soon">
+        <button type="button" class="btn btn-glass btn-icon" id="photoBtn" aria-label="Send a photo">
           <i class="bi bi-image"></i>
         </button>
+        <input type="file" id="photoInput" accept="image/*" hidden />
         <textarea
           class="form-control"
           id="msgInput"
@@ -134,6 +125,11 @@
 
 {% block modals %}
 {% include "dashboard/partials/report_modal.html" %}
+<!-- Full-screen photo viewer -->
+<div class="photo-viewer" id="photoViewer" hidden>
+  <button type="button" class="btn-close btn-close-white" id="photoViewerClose" aria-label="Close"></button>
+  <img src="" alt="Photo" id="photoViewerImg">
+</div>
 {% endblock %}
 
 {% block extra_js %}<script src="{% static 'backend/js/messages.js' %}"></script>{% endblock %}

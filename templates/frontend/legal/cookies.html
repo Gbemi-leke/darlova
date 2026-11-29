@@ -1,0 +1,23 @@
+{% extends "frontend/legal/base.html" %}
+{% block title %}Cookie Policy — Darlova{% endblock %}
+{% block page_title %}Cookie Policy{% endblock %}
+{% block intro %}
+<p>Cookies are small files a website saves in your browser. Darlova uses only the cookies and storage it needs to work.
+We don't use advertising cookies or sell browsing data.</p>
+{% endblock %}
+{% block body %}
+<h2 id="what">1. What we use</h2>
+<table>
+  <tr><th>Name</th><th>What it does</th><th>How long</th></tr>
+  <tr><td><code>sessionid</code></td><td>Keeps you logged in.</td><td>Until you log out, or 30 days with "Remember me"</td></tr>
+  <tr><td><code>csrftoken</code></td><td>Protects forms and actions from being faked by other websites.</td><td>1 year</td></tr>
+  <tr><td>Local storage: theme</td><td>Remembers light, dark or system theme.</td><td>Until you clear it</td></tr>
+  <tr><td>Local storage: tips</td><td>Remembers that you closed the "Get the app" or notifications tips.</td><td>Until you clear it</td></tr>
+  <tr><td>App cache</td><td>Stores pages, styles and icons on your phone so the app opens fast and works offline.</td><td>Until updated or removed</td></tr>
+</table>
+<h2 id="third">2. Third parties</h2>
+<p>If you choose "Continue with Google" or "Continue with Apple", Google or Apple may set their own cookies on their
+sign-in pages. Their own policies apply.</p>
+<h2 id="control">3. Your choices</h2>
+<p>You can delete cookies in your browser settings. Blocking the cookies above means you can't log in.</p>
+{% endblock %}

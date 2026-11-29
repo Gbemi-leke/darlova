@@ -1,0 +1,55 @@
+{% extends "frontend/base.html" %}
+{% load static %}
+{% comment %}
+  Shared layout for Terms, Privacy, Cookies, Guidelines and About.
+  Each page fills: title, page_title, updated, intro and body.
+  Section headings inside body use <h2 id="..."> and appear in the side menu automatically.
+{% endcomment %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'frontend/css/legal.css' %}">{% endblock %}
+
+{% block content %}
+<main class="container legal">
+  <header class="legal-head reveal">
+    <div class="eyebrow mb-2">{% block eyebrow %}Legal{% endblock %}</div>
+    <h1 class="display-5 fw-bold mb-2">{% block page_title %}{% endblock %}</h1>
+    <p class="text-muted-2 mb-0">{% block updated %}Last updated: 29 November 2026{% endblock %}</p>
+  </header>
+
+  <div class="row g-4">
+    <aside class="col-lg-3 d-none d-lg-block">
+      <nav class="glass legal-toc" id="legalToc" aria-label="On this page"></nav>
+    </aside>
+    <article class="col-lg-9">
+      <div class="glass legal-body">
+        <div class="lead-in">{% block intro %}{% endblock %}</div>
+        {% block body %}{% endblock %}
+        <hr class="my-4">
+        <p class="small text-muted-2 mb-0">
+          Questions? Email <a href="mailto:{{ support_email }}">{{ support_email }}</a> or use our
+          <a href="{% url 'contact' %}">contact page</a>.
+        </p>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3 small">
+        <a class="chip" href="{% url 'terms' %}">Terms</a>
+        <a class="chip" href="{% url 'privacy' %}">Privacy</a>
+        <a class="chip" href="{% url 'cookies' %}">Cookies</a>
+        <a class="chip" href="{% url 'guidelines' %}">Community guidelines</a>
+        <a class="chip" href="{% url 'safety' %}">Safety centre</a>
+      </div>
+    </article>
+  </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  /* Builds the "On this page" menu from the section headings. */
+  $(function () {
+    var $toc = $('#legalToc');
+    var links = $('.legal-body h2[id]').map(function () {
+      return '<a href="#' + this.id + '">' + $(this).text() + '</a>';
+    }).get();
+    $toc.html('<div class="small fw-bold text-muted-2 mb-2">On this page</div>' + links.join(''));
+  });
+</script>
+{% endblock %}

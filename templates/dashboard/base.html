@@ -44,6 +44,7 @@
   {{ page_data|default:None|json_script:"page-data" }}
   <script src="{% static 'js/dashboard.js' %}"></script>
   <script src="{% static 'js/push.js' %}"></script>
+  <script src="{% static 'js/calls.js' %}"></script>
 
   <!-- Page script -->
   {% block extra_js %}{% endblock %}

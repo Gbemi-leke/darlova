@@ -1,0 +1,17 @@
+{% comment %}
+  Continue with Google / Apple. Shown only when GOOGLE_CLIENT_ID / APPLE_CLIENT_ID are set in .env.
+  Usage: {% include "partials/social_buttons.html" with label="Continue" %}
+{% endcomment %}
+{% if social.google or social.apple %}
+<div class="d-grid gap-2 mb-4" id="socialButtons"
+     data-google="{{ social.google|default:'' }}" data-apple="{{ social.apple|default:'' }}" data-site="{{ social.site }}">
+  {% if social.google %}
+  <button type="button" class="btn btn-glass social-btn" data-social="google"><i class="bi bi-google"></i> {{ label|default:"Continue" }} with Google</button>
+  <div id="googleBtnHost" class="d-none"></div>
+  {% endif %}
+  {% if social.apple %}
+  <button type="button" class="btn btn-glass social-btn" data-social="apple"><i class="bi bi-apple"></i> {{ label|default:"Continue" }} with Apple</button>
+  {% endif %}
+</div>
+{% if divider != "none" %}<div class="divider mb-4">{{ divider|default:"or with email" }}</div>{% endif %}
+{% endif %}

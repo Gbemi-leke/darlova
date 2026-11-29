@@ -143,6 +143,7 @@ def my_profile(request):
     p = me.profile
     return render(request, "dashboard/my-profile.html", {
         "p": p,
+        "verification": services.latest_verification(me),
         "page_data": {
             "photos": [{"id": ph.pk, "url": ph.image.url} for ph in me.photos.all()],
             "interests": p.interests,
@@ -161,8 +162,13 @@ def my_profile(request):
 def settings_view(request):
     me = request.user
     blocks = Block.objects.filter(blocker=me).select_related("blocked").order_by("-created_at")
+    from frontend.views import social_config
     return render(request, "dashboard/settings.html", {
         "p": me.profile,
+        "has_password": me.has_usable_password(),
+        "backup_left": len(me.profile.backup_codes),
+        "social_accounts": me.social_accounts.all(),
+        "social": social_config(),
         "show_me_choices": Profile.SHOW_ME_CHOICES,
         "cities": CITY_CHOICES[1:],
         "blocked": [{"id": b.blocked_id, "name": b.blocked.display_name, "img": b.blocked.avatar_url} for b in blocks],
@@ -176,6 +182,27 @@ def search(request):
         "q": q,
         "page_data": {"q": q, "results": services.search_members(request.user, q)},
     })
+
+
+def _send_private(file_field):
+    from django.http import FileResponse
+    try:
+        resp = FileResponse(file_field.open("rb"), content_type="image/jpeg")
+    except (FileNotFoundError, ValueError):
+        raise Http404
+    resp["Cache-Control"] = "private, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@login_required
+def private_selfie(request, pk):
+    """Verification selfies: only staff (reviewing) and the member who took it."""
+    from .models import Verification
+    v = get_object_or_404(Verification, pk=pk)
+    if not (request.user.is_staff or v.user_id == request.user.pk) or not v.selfie:
+        raise Http404
+    return _send_private(v.selfie)
 
 
 @member_required
@@ -201,3 +228,19 @@ def open_notification(request, pk):
         n.is_read = True
         n.save(update_fields=["is_read"])
     return redirect(n.link or "notifications")
+
+
+def email_unsubscribe(request, token):
+    """One-click 'Stop these emails' link from any alert email (no login needed)."""
+    from django.core import signing
+    from . import emails
+    try:
+        data = signing.loads(token, salt="darlova-unsub", max_age=60 * 60 * 24 * 365)
+        field = emails.UNSUB_FIELDS[data["k"]]
+        profile = Profile.objects.get(user_id=data["u"])
+    except (signing.BadSignature, KeyError, Profile.DoesNotExist):
+        return render(request, "dashboard/unsubscribed.html", {"ok": False}, status=400)
+    setattr(profile, field, False)
+    profile.save(update_fields=[field])
+    labels = {"email_matches": "new match emails", "email_messages": "message emails", "email_updates": "weekly summaries"}
+    return render(request, "dashboard/unsubscribed.html", {"ok": True, "what": labels[field]})

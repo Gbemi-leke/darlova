@@ -22,7 +22,7 @@ from frontend.models import Photo, Profile, User
 
 from . import services
 from .context_processors import unread_counts
-from .models import Block, Like, Match, Message, Notification, Report
+from .models import Block, Call, CallSignal, Like, Match, Message, Notification, Report
 from .views import HEIGHT_CHOICES, PROMPT_CHOICES
 
 MAX_PHOTOS = 6
@@ -259,10 +259,12 @@ def _msg(m, me, read_receipts_ok):
     reply = None
     if m.reply_to_id and m.reply_to:
         reply = {"id": m.reply_to_id, "mine": m.reply_to.sender_id == me.pk,
-                 "body": "Message unsent" if m.reply_to.is_deleted else m.reply_to.body[:120]}
+                 "body": "Message unsent" if m.reply_to.is_deleted else (m.reply_to.body[:120] or ("📷 Photo" if m.reply_to.image else ""))}
     return {
         "id": m.pk,
         "mine": mine,
+        "image": f"/api/messages/{m.pk}/image/" if m.image and not m.is_deleted else None,
+        "call": m.call or None,
         "body": "" if m.is_deleted else m.body,
         "deleted": m.is_deleted,
         "reply": reply,
@@ -272,13 +274,25 @@ def _msg(m, me, read_receipts_ok):
     }
 
 
+def _call_label(call):
+    if not call:
+        return ""
+    kind, status, secs = (call.split(":") + ["", "", "0"])[:3]
+    name = "Video call" if kind == "video" else "Voice call"
+    if status == "answered":
+        s = int(secs or 0)
+        return f"{name} · {s // 60}:{s % 60:02d}"
+    return f"Missed {name.lower()}" if status == "missed" else f"{name} {status}"
+
+
 def _conversation(match, me):
     other = match.other(me)
     msgs = match.visible_messages(me)
     last = msgs.last()
     unread = msgs.filter(read_at__isnull=True, is_deleted=False).exclude(sender=me).count()
     if last:
-        preview = ("You: " if last.sender_id == me.pk else "") + ("Message unsent" if last.is_deleted else last.body)
+        text = "Message unsent" if last.is_deleted else (last.body or ("📷 Photo" if last.image else _call_label(last.call)))
+        preview = ("You: " if last.sender_id == me.pk and not last.call else "") + text
     else:
         preview = ""
     return {
@@ -381,6 +395,8 @@ def chat_send(request, match_id):
         match.save(update_fields=[f"typing_{side}_until", "last_message_at"])
     services.notify(other, "msg", f"{me.display_name} sent you a message", actor=me, link=f"/messages/?id={match.pk}",
                     push_body=text if len(text) <= 120 else text[:117] + "…", push_tag=f"chat-{match.pk}")
+    from . import emails
+    emails.send_message_alert(other, me, match)
     return ok(message=_msg(msg, me, False))
 
 
@@ -418,8 +434,10 @@ def message_react(request, msg_id):
 @api
 def message_unsend(request, msg_id):
     msg = get_object_or_404(Message, pk=msg_id, sender=request.user)
+    if msg.image:
+        msg.image.delete(save=False)
     msg.is_deleted, msg.body, msg.reaction = True, "", ""
-    msg.save(update_fields=["is_deleted", "body", "reaction"])
+    msg.save(update_fields=["is_deleted", "body", "reaction", "image"])
     return ok()
 
 
@@ -529,10 +547,50 @@ def photo_main(request, photo_id):
 
 
 # ---------------------------------------------------------------------------
+# Selfie verification
+# ---------------------------------------------------------------------------
+@require_POST
+@api
+def verify_start(request):
+    """Pick a random pose for the selfie (kept in the session so it can't be swapped)."""
+    import random
+    from .models import Verification
+    v = services.latest_verification(request.user)
+    if request.user.profile.is_verified:
+        raise ValueError("You're already verified.")
+    if v and v.status == Verification.PENDING:
+        raise ValueError("Your selfie is already being reviewed.")
+    pose = random.choice(list(Verification.POSES))
+    request.session["verify_pose"] = pose
+    emoji, text = Verification.POSES[pose]
+    return ok(pose=pose, emoji=emoji, text=text)
+
+
+@require_POST
+@api
+def verify_submit(request):
+    from .models import Verification
+    pose = request.session.get("verify_pose")
+    if not pose:
+        raise ValueError("Start again: tap Get verified.")
+    upload = request.FILES.get("selfie")
+    if not upload:
+        raise ValueError("Take a selfie first.")
+    try:
+        image = process_photo(upload)
+    except Exception as e:
+        raise ValueError(" ".join(getattr(e, "messages", [str(e)])))
+    v = Verification(user=request.user, pose=pose)
+    v.selfie.save(image.name, image, save=True)
+    request.session.pop("verify_pose", None)
+    return ok(status=v.status)
+
+
+# ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 PREF_FIELDS = {"is_visible", "show_online", "read_receipts", "notify_matches", "notify_messages",
-               "notify_likes", "email_updates", "global_mode", "feature_on_home"}
+               "notify_likes", "email_updates", "email_matches", "email_messages", "global_mode", "feature_on_home"}
 
 
 @require_POST
@@ -590,7 +648,8 @@ def settings_prefs(request):
 def settings_password(request):
     me = request.user
     d = body(request)
-    if not me.check_password(str(d.get("current", ""))):
+    # Members who joined with Google/Apple have no password yet: they can set one here.
+    if me.has_usable_password() and not me.check_password(str(d.get("current", ""))):
         raise ValueError("Your current password isn't right.")
     new = str(d.get("new", ""))
     password_validation.validate_password(new, me)
@@ -620,10 +679,295 @@ def settings_delete(request):
     d = body(request)
     if d.get("confirm") != "DELETE":
         raise ValueError("Type DELETE to confirm.")
-    if not me.check_password(str(d.get("password", ""))):
+    if me.has_usable_password() and not me.check_password(str(d.get("password", ""))):
         raise ValueError("Your password isn't right.")
     for photo in me.photos.all():
         photo.image.delete(save=False)
     logout(request)
     me.delete()
     return ok()
+
+
+
+# ---------------------------------------------------------------------------
+# Two-step login (2FA)
+# ---------------------------------------------------------------------------
+def _confirm_identity(user, d):
+    """Turning 2FA off / new backup codes needs the password (or a code, for Google/Apple-only accounts)."""
+    from frontend import twofactor
+    if user.has_usable_password():
+        if not user.check_password(str(d.get("password", ""))):
+            raise ValueError("Your password isn't right.")
+        return
+    p = user.profile
+    code = str(d.get("password", ""))
+    if not (twofactor.check_totp(p.totp_secret, code) or twofactor.use_backup_code(p, code)):
+        raise ValueError("Enter a current code from your authenticator app or a backup code.")
+
+
+@require_POST
+@api
+def twofa_start(request):
+    from backend import emails
+    from frontend import twofactor
+    method = body(request).get("method")
+    me = request.user
+    if method == "app":
+        secret = twofactor.new_secret()
+        request.session["2fa_setup_secret"] = secret
+        uri = twofactor.otp_uri(secret, me.email)
+        return ok(qr=twofactor.qr_svg(uri), secret=secret, uri=uri)
+    if method == "email":
+        emails.send_login_code(me, twofactor.new_email_code(request.session, "2fa_setup_email"))
+        return ok(sentTo=me.email)
+    raise ValueError("Choose a method.")
+
+
+@require_POST
+@api
+def twofa_confirm(request):
+    from frontend import twofactor
+    d = body(request)
+    method, code = d.get("method"), str(d.get("code", ""))
+    p = request.user.profile
+    if method == "app":
+        secret = request.session.get("2fa_setup_secret")
+        if not secret or not twofactor.check_totp(secret, code):
+            raise ValueError("That code isn't right. Check your authenticator app and try again.")
+        p.totp_secret = secret
+    elif method == "email":
+        if not twofactor.check_email_code(request.session, "2fa_setup_email", code):
+            raise ValueError("That code isn't right or has expired.")
+        p.totp_secret = ""
+    else:
+        raise ValueError("Choose a method.")
+    plain, hashes = twofactor.new_backup_codes()
+    p.two_factor, p.backup_codes = method, hashes
+    p.save(update_fields=["two_factor", "totp_secret", "backup_codes"])
+    request.session.pop("2fa_setup_secret", None)
+    return ok(backupCodes=plain)
+
+
+@require_POST
+@api
+def twofa_disable(request):
+    _confirm_identity(request.user, body(request))
+    p = request.user.profile
+    p.two_factor, p.totp_secret, p.backup_codes = "", "", []
+    p.save(update_fields=["two_factor", "totp_secret", "backup_codes"])
+    return ok()
+
+
+@require_POST
+@api
+def twofa_backup_codes(request):
+    from frontend import twofactor
+    _confirm_identity(request.user, body(request))
+    plain, hashes = twofactor.new_backup_codes()
+    p = request.user.profile
+    p.backup_codes = hashes
+    p.save(update_fields=["backup_codes"])
+    return ok(backupCodes=plain)
+
+
+@require_POST
+@api
+def social_unlink(request):
+    me = request.user
+    provider = body(request).get("provider")
+    if not me.has_usable_password() and me.social_accounts.count() <= 1:
+        raise ValueError("Set a password first, so you can still log in.")
+    me.social_accounts.filter(provider=provider).delete()
+    return ok()
+
+
+
+# ---------------------------------------------------------------------------
+# Photo messages
+# ---------------------------------------------------------------------------
+@require_POST
+@api
+def chat_photo(request, match_id):
+    me = request.user
+    match = _my_match(request, match_id)
+    other = match.other(me)
+    if services.is_blocked(me, other):
+        raise PermissionError("You can't message this member.")
+    upload = request.FILES.get("photo")
+    if not upload:
+        raise ValueError("Choose a photo.")
+    try:
+        image = process_photo(upload)
+    except Exception as e:
+        raise ValueError(" ".join(getattr(e, "messages", [str(e)])))
+    reply_to = match.messages.filter(pk=request.POST.get("reply_to") or 0).first()
+    caption = str(request.POST.get("body", "")).strip()[:2000]
+    msg = Message(match=match, sender=me, body=caption, reply_to=reply_to)
+    msg.image.save(image.name, image, save=True)
+    match.last_message_at = msg.created_at
+    match.save(update_fields=["last_message_at"])
+    services.notify(other, "msg", f"{me.display_name} sent you a photo", actor=me, link=f"/messages/?id={match.pk}",
+                    push_body="📷 Photo" + (f": {caption[:100]}" if caption else ""), push_tag=f"chat-{match.pk}")
+    from . import emails
+    emails.send_message_alert(other, me, match)
+    return ok(message=_msg(msg, me, False))
+
+
+def message_image(request, msg_id):
+    """Chat photos are private: only the two people in the chat can open them."""
+    from .views import _send_private
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Please log in."}, status=401)
+    msg = get_object_or_404(Message.objects.select_related("match"), pk=msg_id)
+    if not msg.match.has(request.user) or msg.is_deleted or not msg.image:
+        return JsonResponse({"error": "Not found."}, status=404)
+    return _send_private(msg.image)
+
+
+# ---------------------------------------------------------------------------
+# Voice / video calls — the server only passes connection details between the phones
+# ---------------------------------------------------------------------------
+def _call_json(call, me):
+    other = call.callee if call.caller_id == me.pk else call.caller
+    return {"id": call.pk, "matchId": call.match_id, "video": call.video, "status": call.status,
+            "incoming": call.callee_id == me.pk,
+            "user": {"id": other.pk, "name": other.display_name, "img": other.avatar_url}}
+
+
+def _expire_ringing(call):
+    if call.status == Call.RINGING and (timezone.now() - call.created_at).total_seconds() > Call.RING_SECONDS:
+        _finish_call(call, Call.MISSED)
+    return call
+
+
+def _finish_call(call, status):
+    """End a call and leave a line in the chat ('Missed voice call', 'Video call · 3:12')."""
+    if not call.is_live:
+        return
+    now = timezone.now()
+    call.status, call.ended_at = status, now
+    call.save(update_fields=["status", "ended_at"])
+    kind = "video" if call.video else "audio"
+    if status == Call.ENDED and call.answered_at:
+        line = f"{kind}:answered:{int((now - call.answered_at).total_seconds())}"
+    elif status in (Call.MISSED, Call.CANCELLED):
+        line = f"{kind}:missed:0"
+        services.notify(call.callee, "msg", f"Missed {'video' if call.video else 'voice'} call from {call.caller.display_name}",
+                        actor=call.caller, link=f"/messages/?id={call.match_id}",
+                        push_body=f"Missed {'video' if call.video else 'voice'} call", push_tag=f"chat-{call.match_id}")
+    else:
+        line = f"{kind}:declined:0"
+    Message.objects.create(match=call.match, sender=call.caller, call=line)
+    Match.objects.filter(pk=call.match_id).update(last_message_at=now)
+
+
+def _my_call(request, call_id):
+    call = get_object_or_404(Call.objects.select_related("caller", "callee", "match"), pk=call_id)
+    if request.user.pk not in (call.caller_id, call.callee_id):
+        raise ValueError("That call isn't available.")
+    return _expire_ringing(call)
+
+
+@require_GET
+@api
+def call_config(request):
+    return ok(iceServers=settings.ICE_SERVERS)
+
+
+@require_POST
+@api
+def call_start(request):
+    me = request.user
+    d = body(request)
+    match = _my_match(request, d.get("match_id"))
+    other = match.other(me)
+    if services.is_blocked(me, other):
+        raise PermissionError("You can't call this member.")
+    if not str(d.get("sdp", "")).startswith("v=0"):
+        raise ValueError("Couldn't start the call.")
+    busy = Call.objects.filter(Q(caller=other) | Q(callee=other), status__in=[Call.RINGING, Call.ACCEPTED],
+                               created_at__gte=timezone.now() - timedelta(hours=3))
+    for c in busy:
+        _expire_ringing(c)
+    if busy.filter(status__in=[Call.RINGING, Call.ACCEPTED]).exclude(caller=me, callee=other).exists():
+        raise ValueError(f"{other.display_name} is on another call. Try again soon.")
+    Call.objects.filter(caller=me, status=Call.RINGING).update(status=Call.CANCELLED, ended_at=timezone.now())
+    call = Call.objects.create(match=match, caller=me, callee=other, video=as_bool(d.get("video")), offer=d["sdp"])
+    from . import push
+    push.send(other, f"{me.display_name} is calling…", "Tap to answer the " + ("video" if call.video else "voice") + " call",
+              url=f"/messages/?id={match.pk}&call={call.pk}", tag=f"call-{call.pk}")
+    return ok(call=_call_json(call, me))
+
+
+@require_GET
+@api
+def call_incoming(request):
+    """Polled every few seconds on dashboard pages so calls ring wherever you are in the app."""
+    me = request.user
+    call = (Call.objects.filter(callee=me, status=Call.RINGING,
+                                created_at__gte=timezone.now() - timedelta(seconds=Call.RING_SECONDS))
+            .select_related("caller", "callee").first())
+    if not call:
+        return ok(call=None)
+    data = _call_json(call, me)
+    data["offer"] = call.offer
+    return ok(call=data)
+
+
+@require_POST
+@api
+def call_answer(request, call_id):
+    call = _my_call(request, call_id)
+    if call.callee_id != request.user.pk or call.status != Call.RINGING:
+        raise ValueError("This call has ended.")
+    sdp = str(body(request).get("sdp", ""))
+    if not sdp.startswith("v=0"):
+        raise ValueError("Couldn't answer the call.")
+    call.answer, call.status, call.answered_at = sdp, Call.ACCEPTED, timezone.now()
+    call.save(update_fields=["answer", "status", "answered_at"])
+    return ok(call=_call_json(call, request.user))
+
+
+@require_POST
+@api
+def call_decline(request, call_id):
+    call = _my_call(request, call_id)
+    if call.status == Call.RINGING:
+        _finish_call(call, Call.DECLINED if call.callee_id == request.user.pk else Call.CANCELLED)
+    return ok()
+
+
+@require_POST
+@api
+def call_end(request, call_id):
+    call = _my_call(request, call_id)
+    if call.status == Call.RINGING:
+        _finish_call(call, Call.CANCELLED if call.caller_id == request.user.pk else Call.DECLINED)
+    elif call.status == Call.ACCEPTED:
+        _finish_call(call, Call.ENDED)
+    return ok()
+
+
+@require_POST
+@api
+def call_signal(request, call_id):
+    call = _my_call(request, call_id)
+    if not call.is_live:
+        raise ValueError("This call has ended.")
+    data = body(request).get("candidate")
+    if data:
+        CallSignal.objects.create(call=call, sender=request.user, data=json.dumps(data)[:4000])
+    return ok()
+
+
+@require_GET
+@api
+def call_poll(request, call_id):
+    """During a call: status, the other side's answer, and their new network details."""
+    me = request.user
+    call = _my_call(request, call_id)
+    after = int(request.GET.get("after") or 0)
+    signals = list(call.signals.filter(pk__gt=after).exclude(sender=me)[:50])
+    return ok(status=call.status,
+              answer=call.answer if call.caller_id == me.pk else "",
+              candidates=[{"id": s.pk, "candidate": json.loads(s.data)} for s in signals])

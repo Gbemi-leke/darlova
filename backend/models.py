@@ -1,9 +1,16 @@
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
 User = settings.AUTH_USER_MODEL
+
+
+def private_storage():
+    """Verification selfies and chat photos: kept outside MEDIA_ROOT so the web server never
+    serves them directly. Django checks who's asking before sending each file."""
+    return FileSystemStorage(location=settings.PRIVATE_MEDIA_ROOT, base_url="/private-files-are-not-served-directly/")
 
 
 class Like(models.Model):
@@ -83,10 +90,16 @@ class Match(models.Model):
         return bool(until and until > timezone.now())
 
 
+def chat_photo_path(instance, filename):
+    return f"chat/{instance.match_id}/{timezone.now():%Y%m%d%H%M%S%f}.jpg"
+
+
 class Message(models.Model):
     match = models.ForeignKey(Match, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name="messages_sent")
-    body = models.TextField(max_length=2000)
+    body = models.TextField(max_length=2000, blank=True)
+    image = models.ImageField(upload_to=chat_photo_path, storage=private_storage, blank=True)
+    call = models.CharField(max_length=40, blank=True)  # call log line, e.g. "video:answered:95"
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     reaction = models.CharField(max_length=8, blank=True)  # emoji added by the other member
     is_deleted = models.BooleanField(default=False)       # "Unsend" keeps a placeholder
@@ -195,3 +208,84 @@ class Announcement(models.Model):
 
     def __str__(self):
         return self.title
+
+
+def selfie_path(instance, filename):
+    return f"selfies/{instance.user_id}/{timezone.now():%Y%m%d%H%M%S}.jpg"
+
+
+class Verification(models.Model):
+    """A selfie copying a random pose, checked by the team against the member's profile photos."""
+
+    POSES = {
+        "peace": ("✌️", "Make a peace sign next to your face"),
+        "thumb": ("👍", "Give a thumbs up next to your face"),
+        "wave": ("👋", "Wave at the camera with an open hand"),
+        "chin": ("🤔", "Rest your chin on your hand"),
+        "point": ("👉", "Point at the camera"),
+        "three": ("🤟", "Hold up three fingers"),
+        "ear": ("👂", "Touch your ear with one hand"),
+    }
+    PENDING, APPROVED, REJECTED = "pending", "approved", "rejected"
+    STATUS = [(PENDING, "Waiting for review"), (APPROVED, "Approved"), (REJECTED, "Rejected")]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="verifications")
+    pose = models.CharField(max_length=10, choices=[(k, v[1]) for k, v in POSES.items()])
+    selfie = models.ImageField(upload_to=selfie_path, storage=private_storage, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default=PENDING, db_index=True)
+    note = models.CharField("reason (shown to the member if rejected)", max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} · {self.get_status_display()}"
+
+    @property
+    def pose_emoji(self):
+        return self.POSES.get(self.pose, ("", ""))[0]
+
+    @property
+    def pose_text(self):
+        return self.POSES.get(self.pose, ("", ""))[1]
+
+
+class Call(models.Model):
+    """A voice or video call between two matches (WebRTC; the server only passes connection details)."""
+
+    RINGING, ACCEPTED, DECLINED, MISSED, ENDED, CANCELLED = "ringing", "accepted", "declined", "missed", "ended", "cancelled"
+    STATUS = [(RINGING, "Ringing"), (ACCEPTED, "In progress"), (DECLINED, "Declined"), (MISSED, "Missed"),
+              (ENDED, "Ended"), (CANCELLED, "Cancelled")]
+    match = models.ForeignKey(Match, on_delete=models.CASCADE, related_name="calls")
+    caller = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    callee = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    video = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, choices=STATUS, default=RINGING, db_index=True)
+    offer = models.TextField(blank=True)
+    answer = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    RING_SECONDS = 45
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def is_live(self):
+        return self.status in (self.RINGING, self.ACCEPTED)
+
+
+class CallSignal(models.Model):
+    """Network details (ICE candidates) one side sends the other while connecting."""
+
+    call = models.ForeignKey(Call, on_delete=models.CASCADE, related_name="signals")
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    data = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]

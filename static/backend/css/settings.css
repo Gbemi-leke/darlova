@@ -94,3 +94,16 @@ input:checked + .theme-card {
 section[id] {
   scroll-margin-top: 110px;
 }
+
+/* 2-step login QR code */
+.qr-box {
+  display: inline-block;
+  background: #fff;
+  padding: 10px;
+  border-radius: 16px;
+}
+.qr-box svg {
+  width: 190px;
+  height: 190px;
+  display: block;
+}

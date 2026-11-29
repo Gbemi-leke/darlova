@@ -1,0 +1,18 @@
+{% extends "frontend/base.html" %}
+{% block title %}Email settings — Darlova{% endblock %}
+{% block content %}
+<section class="container py-5" style="min-height: 60vh">
+  <div class="glass p-5 mx-auto text-center" style="max-width: 520px">
+    {% if ok %}
+    <i class="bi bi-envelope-check fs-1 text-brand"></i>
+    <h1 class="h3 fw-bold mt-3">You won't get {{ what }} any more</h1>
+    <p class="text-muted-2">You can turn them back on any time in Settings.</p>
+    {% else %}
+    <i class="bi bi-envelope-x fs-1 text-brand"></i>
+    <h1 class="h3 fw-bold mt-3">That link has expired</h1>
+    <p class="text-muted-2">Change your email preferences in Settings instead.</p>
+    {% endif %}
+    <a href="{% url 'settings' %}#notifications" class="btn btn-brand">Email settings</a>
+  </div>
+</section>
+{% endblock %}

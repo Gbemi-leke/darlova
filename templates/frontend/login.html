@@ -35,11 +35,7 @@
           <h1 class="h2 fw-bold mb-1">Log in</h1>
           <p class="text-muted-2 mb-4">New here? <a href="{% url 'register' %}" class="fw-semibold">Create a free account</a></p>
 
-          <div class="d-grid gap-2 mb-4">
-            <button type="button" class="btn btn-glass social-btn" data-demo="Google sign-in is coming soon"><i class="bi bi-google"></i> Continue with Google</button>
-            <button type="button" class="btn btn-glass social-btn" data-demo="Apple sign-in is coming soon"><i class="bi bi-apple"></i> Continue with Apple</button>
-          </div>
-          <div class="divider mb-4">or with email or phone</div>
+          {% include "partials/social_buttons.html" with label="Continue" divider="or with email or phone" %}
 
           {% if error %}
             <div class="alert d-flex gap-2 align-items-start mb-4" role="alert" style="background: rgba(229, 72, 77, 0.12); color: #e5484d; border: 1px solid rgba(229, 72, 77, 0.3); border-radius: 14px">
@@ -88,4 +84,5 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'frontend/js/social.js' %}"></script>
 {{ side_photos|json_script:"side-photos" }}<script src="{% static 'frontend/js/login.js' %}"></script>{% endblock %}

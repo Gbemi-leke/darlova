@@ -7,3 +7,5 @@ __pycache__/
 .DS_Store
 Olami/
 tmp/
+private_media/
+backups/

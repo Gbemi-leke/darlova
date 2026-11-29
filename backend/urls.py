@@ -13,6 +13,7 @@ urlpatterns = [
     path("notifications/", views.notifications, name="notifications"),
     path("search/", views.search, name="search"),
     path("notifications/<int:pk>/open/", views.open_notification, name="open_notification"),
+    path("email/unsubscribe/<str:token>/", views.email_unsubscribe, name="email_unsubscribe"),
 
     # JSON API used by the page scripts
     path("api/pulse/", api.pulse, name="api_pulse"),
@@ -36,6 +37,16 @@ urlpatterns = [
     path("api/chats/<int:match_id>/send/", api.chat_send, name="api_chat_send"),
     path("api/chats/<int:match_id>/typing/", api.chat_typing, name="api_chat_typing"),
     path("api/chats/<int:match_id>/clear/", api.chat_clear, name="api_chat_clear"),
+    path("api/chats/<int:match_id>/photo/", api.chat_photo, name="api_chat_photo"),
+    path("api/messages/<int:msg_id>/image/", api.message_image, name="api_message_image"),
+    path("api/calls/config/", api.call_config, name="api_call_config"),
+    path("api/calls/start/", api.call_start, name="api_call_start"),
+    path("api/calls/incoming/", api.call_incoming, name="api_call_incoming"),
+    path("api/calls/<int:call_id>/", api.call_poll, name="api_call_poll"),
+    path("api/calls/<int:call_id>/answer/", api.call_answer, name="api_call_answer"),
+    path("api/calls/<int:call_id>/decline/", api.call_decline, name="api_call_decline"),
+    path("api/calls/<int:call_id>/end/", api.call_end, name="api_call_end"),
+    path("api/calls/<int:call_id>/signal/", api.call_signal, name="api_call_signal"),
     path("api/messages/<int:msg_id>/react/", api.message_react, name="api_message_react"),
     path("api/messages/<int:msg_id>/unsend/", api.message_unsend, name="api_message_unsend"),
 
@@ -44,9 +55,17 @@ urlpatterns = [
     path("api/photos/<int:photo_id>/delete/", api.photo_delete, name="api_photo_delete"),
     path("api/photos/<int:photo_id>/main/", api.photo_main, name="api_photo_main"),
 
+    path("api/verify/start/", api.verify_start, name="api_verify_start"),
+    path("api/verify/", api.verify_submit, name="api_verify_submit"),
+    path("private/selfie/<int:pk>/", views.private_selfie, name="private_selfie"),
     path("api/settings/account/", api.settings_account, name="api_settings_account"),
     path("api/settings/prefs/", api.settings_prefs, name="api_settings_prefs"),
     path("api/settings/password/", api.settings_password, name="api_settings_password"),
     path("api/settings/signout-others/", api.settings_signout_others, name="api_settings_signout"),
     path("api/settings/delete/", api.settings_delete, name="api_settings_delete"),
+    path("api/2fa/start/", api.twofa_start, name="api_2fa_start"),
+    path("api/2fa/confirm/", api.twofa_confirm, name="api_2fa_confirm"),
+    path("api/2fa/disable/", api.twofa_disable, name="api_2fa_disable"),
+    path("api/2fa/backup-codes/", api.twofa_backup_codes, name="api_2fa_backup"),
+    path("api/social/unlink/", api.social_unlink, name="api_social_unlink"),
 ]

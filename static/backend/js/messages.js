@@ -72,13 +72,26 @@ $(function () {
     if (m.pending) return ' <i class="bi bi-clock"></i>';
     return m.read ? ' <i class="bi bi-check2-all tick-read" title="Read"></i>' : ' <i class="bi bi-check2" title="Sent"></i>';
   }
+  function callLabel(call, mine) {
+    var p = call.split(':'), video = p[0] === 'video', secs = +p[2] || 0,
+      icon = video ? 'camera-video-fill' : 'telephone-fill', name = video ? 'Video call' : 'Voice call';
+    if (p[1] === 'answered') return '<i class="bi bi-' + icon + '"></i> ' + name + ' · ' + Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2);
+    if (p[1] === 'missed') return '<i class="bi bi-' + icon + ' text-danger"></i> ' + (mine ? name + ' · no answer' : 'Missed ' + name.toLowerCase());
+    return '<i class="bi bi-' + icon + '"></i> ' + name + ' declined';
+  }
   function bubbleHtml(m) {
     var who = m.mine ? 'me' : 'them';
+    if (m.call) {
+      return '<div class="msg-row call-row" data-id="' + m.id + '" data-at="' + m.at + '"><span class="call-line">' +
+        callLabel(m.call, m.mine) + ' <span class="small text-muted-2">' +
+        new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</span></span></div>';
+    }
     var quote = m.reply
       ? '<div class="reply-quote" data-jump="' + m.reply.id + '"><strong>' + (m.reply.mine ? 'You' : esc(activeUser.name)) +
         '</strong><span>' + esc(m.reply.body) + '</span></div>'
       : '';
     var text = m.deleted ? '<em class="unsent"><i class="bi bi-slash-circle me-1"></i>Message unsent</em>' : esc(m.body);
+    var photo = m.image && !m.deleted ? '<img class="msg-photo" src="' + esc(m.image) + '" alt="Photo" loading="lazy">' : '';
     var tools = m.deleted ? '' :
       '<div class="msg-tools">' +
       '<button type="button" class="t-reply" aria-label="Reply"><i class="bi bi-reply"></i></button>' +
@@ -87,7 +100,7 @@ $(function () {
       '</div>';
     return (
       '<div class="msg-row ' + who + '" data-id="' + m.id + '" data-at="' + m.at + '">' +
-      '<div class="bubble ' + who + '">' + quote + '<span class="txt">' + text + '</span>' +
+      '<div class="bubble ' + who + (photo ? ' has-photo' : '') + '">' + quote + photo + (text ? '<span class="txt">' + text + '</span>' : '<span class="txt"></span>') +
       '<span class="time">' + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ticks(m) + '</span>' +
       (m.reaction ? '<span class="react">' + esc(m.reaction) + '</span>' : '') +
       '</div>' + tools + '</div>'
@@ -313,13 +326,59 @@ $(function () {
     e.stopPropagation();
     var m = $(this).closest('.msg-row').data('msg');
     if (!m || m.pending) return;
-    replyTo = { id: m.id, mine: m.mine, body: m.body };
+    replyTo = { id: m.id, mine: m.mine, body: m.body || (m.image ? '📷 Photo' : '') };
     $('#replyWho').text(m.mine ? 'Replying to yourself' : 'Replying to ' + activeUser.name);
-    $('#replyText').text(m.body);
+    $('#replyText').text(replyTo.body);
     $('#replyBar').prop('hidden', false);
     $('#msgInput').trigger('focus');
   });
   $('#replyCancel').on('click', cancelReply);
+
+  /* ---------------- photos ---------------- */
+  $('#photoBtn').on('click', function () { if (active) $('#photoInput').trigger('click'); });
+  $('#photoInput').on('change', function () {
+    var f = this.files[0];
+    this.value = '';
+    if (!f || !active) return;
+    if (f.size > 10 * 1024 * 1024) return showToast('Photos must be under 10 MB', 'exclamation-circle-fill');
+    var caption = $.trim($('#msgInput').val());
+    var m = { id: tempId--, mine: true, body: caption, image: URL.createObjectURL(f), at: new Date().toISOString(), pending: true,
+      reply: replyTo ? { id: replyTo.id, mine: replyTo.mine, body: replyTo.body } : null };
+    appendMessage(m, true);
+    var $row = $('#chatBody .msg-row').last().addClass('uploading');
+    scrollDown(true);
+    var fd = new FormData();
+    fd.append('photo', f);
+    fd.append('body', caption);
+    if (replyTo) fd.append('reply_to', replyTo.id);
+    $('#msgInput').val('').trigger('input');
+    cancelReply();
+    $('#quick').hide();
+    api('POST', '/api/chats/' + active + '/photo/', fd)
+      .done(function (r) {
+        rendered[r.message.id] = true;
+        var $new = $(bubbleHtml(r.message));
+        $new.find('.bubble').css('animation', 'none');
+        $new.data('msg', r.message);
+        $row.replaceWith($new);
+        if (r.message.id > lastId) lastId = r.message.id;
+        loadList();
+      })
+      .fail(function () { $row.remove(); });
+  });
+  $('#chatBody').on('click', '.msg-photo', function (e) {
+    e.stopPropagation();
+    $('#photoViewerImg').attr('src', this.src);
+    $('#photoViewer').prop('hidden', false);
+  });
+  $('#photoViewer, #photoViewerClose').on('click', function () { $('#photoViewer').prop('hidden', true); });
+
+  /* ---------------- calls ---------------- */
+  $('#voiceCallBtn, #videoCallBtn').on('click', function () {
+    if (!active || !activeUser) return;
+    if (!window.DarlovaCall) return showToast('Calls are still loading. Try again.', 'hourglass-split');
+    DarlovaCall.start(active, this.id === 'videoCallBtn', activeUser);
+  });
   function react($row) {
     var m = $row.data('msg');
     if (!m || m.mine || m.deleted) return;
@@ -396,6 +455,7 @@ $(function () {
     else if (window.innerWidth >= 992 && chats.length) open(chats[0].id);
   });
   setInterval(poll, CHAT_POLL);
+  $(document).on('call-ended', function () { poll(); loadList(); });
   setInterval(function () { if (!document.hidden) loadList(); }, LIST_POLL);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { poll(); loadList(); }

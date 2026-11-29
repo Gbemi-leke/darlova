@@ -1,0 +1,23 @@
+{% extends "frontend/legal/base.html" %}
+{% block title %}About Darlova{% endblock %}
+{% block eyebrow %}Company{% endblock %}
+{% block page_title %}About Darlova{% endblock %}
+{% block updated %}Made in Nigeria 🇳🇬{% endblock %}
+{% block intro %}
+<p>Darlova is a dating app built in Nigeria for people who are tired of endless swiping, fake profiles and small talk
+that goes nowhere. We match people on what really matters: values, vibe and what they're looking for.</p>
+{% endblock %}
+{% block body %}
+<h2 id="believe">What we believe</h2>
+<ul>
+  <li><strong>Real people only.</strong> Selfie verification, reports reviewed by humans, and zero tolerance for scammers.</li>
+  <li><strong>Safety first.</strong> Your phone number and location are never shown. Block and report are always one tap away.</li>
+  <li><strong>Respect.</strong> Kindness is the minimum. Our community guidelines protect everyone.</li>
+  <li><strong>Privacy.</strong> We never sell your data, and you can delete everything at any time.</li>
+</ul>
+<h2 id="how">How it works</h2>
+<p>Create a profile with your best photos and interests, like the people you'd like to meet, and when someone likes you
+back it's a match: chat, send photos, call, and take it from there.</p>
+<h2 id="contact">Get in touch</h2>
+<p>Partnerships, press or feedback: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

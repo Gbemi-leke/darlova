@@ -87,16 +87,23 @@ class RegisterForm(forms.Form):
     # Step 3 — interests (comma-separated, filled in by the page's script)
     interests = forms.CharField(required=False)
 
-    def __init__(self, *args, files=None, **kwargs):
+    def __init__(self, *args, files=None, social=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.photo_files = files.getlist("photos") if files else []
         self.processed_photos = []
+        # Signing up with Google/Apple: the email comes from them (already verified), no password needed.
+        self.social = social
+        if social:
+            self.fields["email"].required = False
+            self.fields["password"].required = False
 
     def clean_first_name(self):
         return self.cleaned_data["first_name"].strip().title()
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
+        if self.social:
+            self.cleaned_data["email"] = self.social["email"]
+        email = (self.cleaned_data.get("email") or "").strip().lower()
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("An account with this email already exists. Try logging in.")
         return email
@@ -166,7 +173,7 @@ class RegisterForm(forms.Form):
         data = self.cleaned_data
         user = User.objects.create_user(
             email=data["email"],
-            password=data["password"],
+            password=data.get("password") or None,  # Google/Apple sign-ups have no password (they can add one later)
             first_name=data["first_name"],
             phone=data["phone"],
         )

@@ -170,6 +170,40 @@ $(function () {
     if ($('#saveBar').hasClass('show')) return 'You have unsaved changes';
   });
 
+  /* ---------- selfie verification ---------- */
+  var selfie = null;
+  $('#verifyBtn').on('click', function () {
+    api('POST', '/api/verify/start/').done(function (r) {
+      selfie = null;
+      $('#poseEmoji').text(r.emoji);
+      $('#poseText').text(r.text);
+      $('#selfiePreview').prop('hidden', true);
+      $('#sendSelfie').prop('hidden', true);
+      $('#takeSelfie').html('<i class="bi bi-camera-fill me-1"></i> Take selfie');
+      bootstrap.Modal.getOrCreateInstance('#verifyModal').show();
+    });
+  });
+  $('#takeSelfie').on('click', function () { $('#selfieInput').trigger('click'); });
+  $('#selfieInput').on('change', function () {
+    selfie = this.files[0];
+    this.value = '';
+    if (!selfie) return;
+    $('#selfiePreview').attr('src', URL.createObjectURL(selfie)).prop('hidden', false);
+    $('#takeSelfie').html('<i class="bi bi-arrow-repeat me-1"></i> Retake');
+    $('#sendSelfie').prop('hidden', false);
+  });
+  $('#sendSelfie').on('click', function () {
+    if (!selfie) return;
+    var fd = new FormData(), $b = $(this).prop('disabled', true).text('Sending…');
+    fd.append('selfie', selfie);
+    api('POST', '/api/verify/', fd).done(function () {
+      bootstrap.Modal.getInstance('#verifyModal').hide();
+      showToast("Selfie sent! We'll let you know once it's checked.", 'patch-check');
+      $('#verifyCard').html('<div class="d-flex align-items-center gap-3"><i class="bi bi-hourglass-split fs-2 text-brand"></i>' +
+        '<div><strong>Selfie under review</strong><div class="small text-muted-2">Our team usually checks within 24 hours.</div></div></div>');
+    }).always(function () { $b.prop('disabled', false).text('Send for review'); });
+  });
+
   renderPhotos();
   renderInterests();
   $('#bioCount').text($('#eBio').val().length);

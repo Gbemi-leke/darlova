@@ -6,9 +6,18 @@ urlpatterns = [
     path("", views.home, name="home"),
     path("premium/", views.premium, name="premium"),
     path("safety/", views.safety, name="safety"),
+    path("terms/", views.terms, name="terms"),
+    path("privacy/", views.privacy, name="privacy"),
+    path("cookies/", views.cookies, name="cookies"),
+    path("guidelines/", views.guidelines, name="guidelines"),
+    path("about/", views.about, name="about"),
+    path("contact/", views.contact, name="contact"),
 
     # Accounts
     path("login/", views.login_view, name="login"),
+    path("login/verify/", views.login_verify, name="login_verify"),
+    path("auth/social/<str:provider>/", views.social_auth, name="social_auth"),
+    path("auth/apple/callback/", views.apple_callback, name="apple_callback"),
     path("register/", views.register_view, name="register"),
     path("logout/", views.logout_view, name="logout"),
     path("forgot-password/", views.forgot_password, name="forgot_password"),

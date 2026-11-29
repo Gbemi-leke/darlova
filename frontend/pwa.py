@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.views.decorators.cache import cache_control
 
-APP_VERSION = "3"  # bump to make every installed app refresh its offline cache
+APP_VERSION = "4"  # bump to make every installed app refresh its offline cache
 
 
 @cache_control(max_age=3600)
@@ -107,7 +107,7 @@ self.addEventListener('fetch', (e) => {
   // A change (POST) makes the cached pages out of date: clear, then quietly reload them.
   // Chat traffic (typing, sending) doesn't change any page, so it's ignored.
   if (req.method !== 'GET') {
-    if (!/^\/api\/(chats|messages)\//.test(url.pathname)) e.waitUntil(clearPages(true));
+    if (!/^\/api\/(chats|messages|calls|push)\//.test(url.pathname)) e.waitUntil(clearPages(true));
     return;
   }
 

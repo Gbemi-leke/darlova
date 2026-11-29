@@ -92,11 +92,12 @@ $(function () {
     var f = this;
     if (f.new.value.length < 8) return showToast('New password needs 8+ characters', 'exclamation-circle-fill');
     var $b = $(f).find('button').prop('disabled', true);
-    api('POST', '/api/settings/password/', { current: f.current.value, new: f.new.value })
+    api('POST', '/api/settings/password/', { current: f.current ? f.current.value : '', new: f.new.value })
       .done(function () {
         f.reset();
         $('#pwBox').collapse('hide');
-        showToast('Password updated', 'key-fill');
+        showToast('Password saved', 'key-fill');
+        if (!f.current) setTimeout(function () { location.reload(); }, 900);
       })
       .always(function () { $b.prop('disabled', false); });
   });
@@ -148,6 +149,85 @@ $(function () {
   });
   $('#pushTest').on('click', function () {
     DarlovaPush.test().done(function () { showToast('Test sent. Check your notifications.', 'send-fill'); });
+  });
+
+  /* 2-step login */
+  var method = null;
+  $('#twofaPick').on('click', '[data-method]', function () {
+    method = $(this).data('method');
+    api('POST', '/api/2fa/start/', { method: method }).done(function (r) {
+      $('#twofaPick').prop('hidden', true);
+      $('#twofaSetup').prop('hidden', false);
+      if (method === 'app') {
+        $('#twofaQr').html('<div class="qr-box">' + r.qr + '</div><div class="small mt-2 text-muted-2">Can\'t scan? Enter this key:<br><code>' +
+          esc(r.secret.replace(/(.{4})/g, '$1 ').trim()) + '</code></div>');
+        $('#twofaHelp').text('Scan with your authenticator app, then enter the 6-digit code it shows.');
+      } else {
+        $('#twofaQr').html('<i class="bi bi-envelope-check fs-1 text-brand"></i>');
+        $('#twofaHelp').text('We emailed a 6-digit code to ' + r.sentTo + '. Enter it below.');
+      }
+      $('#twofaCode').val('').trigger('focus');
+    });
+  });
+  $('#twofaConfirm').on('click', function () {
+    api('POST', '/api/2fa/confirm/', { method: method, code: $('#twofaCode').val() }).done(function (r) {
+      $('#twofaSetup').prop('hidden', true);
+      $('#twofaDone').prop('hidden', false);
+      $('#twofaCodesList').text(r.backupCodes.join('\n'));
+    });
+  });
+  $('#twofaCode').on('keydown', function (e) { if (e.key === 'Enter') $('#twofaConfirm').trigger('click'); });
+  $('#copyCodes').on('click', function () {
+    if (navigator.clipboard) navigator.clipboard.writeText($('#twofaCodesList').text());
+    showToast('Backup codes copied', 'clipboard-check');
+  });
+  function askPassword(label) {
+    return prompt(label);
+  }
+  $('#twofaOff').on('click', function () {
+    var pw = askPassword('Enter your password to turn off 2-step login:');
+    if (pw === null) return;
+    api('POST', '/api/2fa/disable/', { password: pw }).done(function () {
+      showToast('2-step login turned off', 'shield');
+      setTimeout(function () { location.reload(); }, 800);
+    });
+  });
+  $('#twofaCodes').on('click', function () {
+    var pw = askPassword('Enter your password to make new backup codes (the old ones stop working):');
+    if (pw === null) return;
+    api('POST', '/api/2fa/backup-codes/', { password: pw }).done(function (r) {
+      $('#twofaPick, #twofaSetup').prop('hidden', true);
+      $('#twofaDone').prop('hidden', false).find('p').first().html('<i class="bi bi-check-circle-fill text-success me-1"></i> New backup codes');
+      $('#twofaCodesList').text(r.backupCodes.join('\n'));
+      bootstrap.Modal.getOrCreateInstance('#twofaModal').show();
+    });
+  });
+
+  /* connected accounts */
+  $(document).on('click', '.unlink', function () {
+    var prov = $(this).data('provider');
+    if (!confirm('Disconnect ' + prov + '?')) return;
+    api('POST', '/api/social/unlink/', { provider: prov }).done(function () { location.reload(); });
+  });
+
+  /* camera and microphone */
+  function mediaText(state) {
+    $('#mediaStatus').text({
+      granted: 'Allowed. You can make voice and video calls.',
+      denied: 'Blocked. Allow camera and microphone for Darlova in your phone or browser settings.',
+      prompt: 'Darlova will ask the first time you call.',
+    }[state] || 'Needed for voice and video calls.');
+  }
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'microphone' }).then(function (p) { mediaText(p.state); p.onchange = function () { mediaText(p.state); }; }).catch(function () {});
+  }
+  $('#mediaBtn').on('click', function () {
+    if (!navigator.mediaDevices) return showToast("This browser can't make calls.", 'exclamation-circle-fill');
+    navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(function (s) {
+      s.getTracks().forEach(function (t) { t.stop(); });
+      mediaText('granted');
+      showToast('Camera and microphone are working', 'camera-video-fill');
+    }).catch(function () { mediaText('denied'); });
   });
 
   /* pause / delete */

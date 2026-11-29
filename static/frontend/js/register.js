@@ -39,8 +39,8 @@ $(function () {
   function validate() {
     if (step === 1) {
       if (!$.trim($('#rName').val())) return err('Please add your first name'), false;
-      if (!/^\S+@\S+\.\S+$/.test($('#rEmail').val())) return err('Please enter a valid email'), false;
-      if ($('#rPass').val().length < 8) return err('Password needs 8+ characters'), false;
+      if ($('#rEmail').length && !/^\S+@\S+\.\S+$/.test($('#rEmail').val())) return err('Please enter a valid email'), false;
+      if ($('#rPass').length && $('#rPass').val().length < 8) return err('Password needs 8+ characters'), false;
       if (!$('#rTerms').is(':checked')) return err('Please confirm you are 18+ and accept the terms'), false;
     }
     if (step === 2) {

@@ -1,0 +1,92 @@
+{% extends "frontend/legal/base.html" %}
+{% block title %}Privacy Policy — Darlova{% endblock %}
+{% block description %}How Darlova collects, uses and protects your personal data.{% endblock %}
+{% block page_title %}Privacy Policy{% endblock %}
+
+{% block intro %}
+<p>Your privacy matters on a dating app more than almost anywhere else. This policy explains what personal data
+Darlova collects, why, who can see it, and the choices and rights you have. We follow the
+<strong>Nigeria Data Protection Act 2023 (NDPA)</strong> and the directions of the Nigeria Data Protection Commission (NDPC).</p>
+<div class="legal-callout small">
+  <strong>The short version:</strong> other members see your profile (first name, age, city, photos, bio, interests),
+  never your email, phone number or exact location. Your messages are private between you and your match.
+  We don't sell your data. You can download or delete your data at any time.
+</div>
+{% endblock %}
+
+{% block body %}
+<h2 id="controller">1. Who we are</h2>
+<p>Darlova ("we", "us") is the data controller for personal data processed through darlova.com and the Darlova app.
+Contact us at <a href="mailto:{{ support_email }}">{{ support_email }}</a> for anything about your data.</p>
+
+<h2 id="collect">2. What we collect</h2>
+<table>
+  <tr><th>What</th><th>Examples</th></tr>
+  <tr><td>Account details</td><td>Email, phone number (optional), password (stored scrambled, we can't read it), sign-in with Google or Apple.</td></tr>
+  <tr><td>Profile</td><td>First name, date of birth, gender, who you want to meet, city, photos, bio, job, education, height, languages, interests, prompts.</td></tr>
+  <tr><td>Verification</td><td>The selfie you take to get verified, compared with your profile photos by our team.</td></tr>
+  <tr><td>Activity</td><td>Likes, passes, matches, messages, photos you send in chat, calls (time and length only, never the audio or video), reports and blocks.</td></tr>
+  <tr><td>Settings</td><td>Your discovery, privacy and notification choices; push notification tokens for your devices.</td></tr>
+  <tr><td>Technical</td><td>IP address, device and browser type, when you were last active, error logs.</td></tr>
+  <tr><td>Payments</td><td>If you buy Premium: what you bought and when. Card details go straight to our payment partner.</td></tr>
+</table>
+<h3>Sensitive information</h3>
+<p>Some profile details can reveal sensitive information (for example who you want to meet can suggest your sexual
+orientation). You choose what to share, and you give us your explicit consent to use it to run the Service when you
+add it. You can change or remove it at any time.</p>
+
+<h2 id="use">3. Why we use it (and our legal basis)</h2>
+<ul>
+  <li><strong>To run Darlova</strong> (contract): create your account, show your profile, suggest people, deliver messages and calls.</li>
+  <li><strong>To keep members safe</strong> (legitimate interest and legal obligation): verify profiles, review reports, detect scams, fake accounts and abuse, and keep evidence when the law requires.</li>
+  <li><strong>To send notifications and emails</strong> (contract / consent): matches, messages, security codes, and, if you choose, weekly summaries. Turn these off in Settings.</li>
+  <li><strong>To improve the Service</strong> (legitimate interest): understand which features work, fix bugs.</li>
+  <li><strong>To show you on our homepage</strong> (consent): only if "Show me on the Darlova homepage" is on in Settings.</li>
+</ul>
+
+<h2 id="share">4. Who can see your data</h2>
+<ul>
+  <li><strong>Other members</strong> see your profile and whether you're online (unless you turn that off). They never see your email, phone number or exact location.</li>
+  <li><strong>Your matches</strong> see the messages, photos and calls you share with them.</li>
+  <li><strong>Our team</strong> sees what's needed to review verifications and reports, and only opens private messages when investigating a report or when the law requires.</li>
+  <li><strong>Service providers</strong> who help us run Darlova under strict contracts: hosting (Namecheap), email delivery, push notification services (Apple, Google, Mozilla), sign-in (Google, Apple), call relay servers and payment partners.</li>
+  <li><strong>Authorities</strong>, when the law requires it or to protect someone from serious harm.</li>
+</ul>
+<p>We <strong>never sell</strong> your personal data.</p>
+
+<h2 id="transfers">5. International transfers</h2>
+<p>Some of our providers store or process data outside Nigeria. When that happens we use providers and safeguards
+that give your data a level of protection the NDPA accepts.</p>
+
+<h2 id="retention">6. How long we keep it</h2>
+<ul>
+  <li>While your account is open, we keep your data to run the Service.</li>
+  <li>When you delete your account, your profile disappears at once and we delete your data within 30 days, except
+    what we must keep for safety or by law (for example, records about reported accounts, kept up to 2 years).</li>
+  <li>Verification selfies are deleted 90 days after review.</li>
+  <li>Backups are overwritten within 14 days.</li>
+</ul>
+
+<h2 id="rights">7. Your rights</h2>
+<p>Under the NDPA you can:</p>
+<ul>
+  <li>get a copy of your personal data, and have it in a portable format;</li>
+  <li>correct data that's wrong (most of it you can edit in <em>My profile</em> and <em>Settings</em>);</li>
+  <li>ask us to delete your data (<em>Settings → Delete account</em> does this);</li>
+  <li>object to, or ask us to limit, some processing, and withdraw consent at any time;</li>
+  <li>not be subject to decisions based only on automated processing that seriously affect you;</li>
+  <li>complain to the <strong>Nigeria Data Protection Commission (NDPC)</strong> at ndpc.gov.ng.</li>
+</ul>
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a> to use any of these rights. We reply within 30 days.</p>
+
+<h2 id="security">8. Security</h2>
+<p>We use HTTPS everywhere, scrambled (hashed) passwords, optional two-factor authentication, private storage for chat
+photos and verification selfies, access controls for our team, and regular backups. No system is perfect: if a breach
+affects you, we'll tell you and the NDPC as the law requires.</p>
+
+<h2 id="age">9. Children</h2>
+<p>Darlova is only for people aged 18 and over. We delete accounts we believe belong to anyone younger.</p>
+
+<h2 id="changes">10. Changes</h2>
+<p>We'll update this policy as Darlova changes, and tell you in the app or by email about important changes.</p>
+{% endblock %}

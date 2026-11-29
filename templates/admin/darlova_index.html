@@ -1,0 +1,25 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<div class="module" style="margin-bottom:20px">
+  <h2>Needs attention</h2>
+  <table style="width:100%">
+    <tr>
+      <td><a href="{% url 'admin:backend_verification_changelist' %}?status__exact=pending">Selfie verifications waiting</a></td>
+      <td style="text-align:right"><strong>{{ pending_verifications }}</strong></td>
+    </tr>
+    <tr>
+      <td><a href="{% url 'admin:backend_report_changelist' %}?resolved__exact=0">Open reports</a></td>
+      <td style="text-align:right"><strong>{{ open_reports }}</strong></td>
+    </tr>
+    <tr>
+      <td><a href="{% url 'admin:backend_suspendeduser_changelist' %}">Suspended members</a></td>
+      <td style="text-align:right">{{ suspended_count }}</td>
+    </tr>
+    <tr>
+      <td><a href="{% url 'admin:backend_announcement_add' %}">Send an announcement</a></td>
+      <td></td>
+    </tr>
+  </table>
+</div>
+{{ block.super }}
+{% endblock %}

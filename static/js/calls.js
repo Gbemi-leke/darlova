@@ -1,0 +1,302 @@
+/* =========================================================
+   Voice & video calls (WebRTC)
+   - Audio/video goes directly between the two phones (or through
+     a TURN relay if their networks need it).
+   - The server only passes the connection details ("offer", "answer",
+     network candidates), checked every second during a call.
+   - Incoming calls ring on any dashboard page.
+   ========================================================= */
+(function () {
+  var RING_POLL = 4000, CALL_POLL = 1000;
+  var pc = null, local = null, call = null, pollTimer = null, ringTimer = null, ringTone = null,
+    lastSignal = 0, startedAt = null, clock = null, iceServers = null, pendingCandidates = [], outbox = [], facing = 'user',
+    declined = {};
+
+  function csrf() { return $('meta[name="csrf-token"]').attr('content'); }
+  function post(url, data) {
+    return $.ajax({ url: url, method: 'POST', contentType: 'application/json', data: JSON.stringify(data || {}),
+      headers: { 'X-CSRFToken': csrf() }, dataType: 'json' });
+  }
+  function config() {
+    if (iceServers) return $.Deferred().resolve(iceServers).promise();
+    return $.getJSON('/api/calls/config/').then(function (r) { iceServers = r.iceServers; return iceServers; });
+  }
+  function media(video) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      return Promise.reject(new Error('Calls need a newer browser (or the Darlova app on your home screen).'));
+    return navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: video ? { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+    }).catch(function (e) {
+      throw new Error(e && e.name === 'NotAllowedError'
+        ? 'Allow ' + (video ? 'camera and microphone' : 'microphone') + ' access for Darlova to make calls.'
+        : 'Could not use your ' + (video ? 'camera/microphone' : 'microphone') + '.');
+    });
+  }
+
+  /* ---------------- the call screen ---------------- */
+  function ui() {
+    if ($('#callScreen').length) return $('#callScreen');
+    return $(
+      '<div class="call-screen" id="callScreen" hidden role="dialog" aria-label="Call">' +
+        '<video id="remoteVideo" autoplay playsinline></video>' +
+        '<audio id="remoteAudio" autoplay></audio>' +
+        '<div class="call-who"><img id="callAvatar" class="call-avatar" alt=""><div class="call-name" id="callName"></div>' +
+        '<div class="call-state" id="callState"></div></div>' +
+        '<video id="localVideo" autoplay playsinline muted></video>' +
+        '<div class="call-controls">' +
+          '<button type="button" class="cc" id="ccMute" aria-label="Mute"><i class="bi bi-mic-fill"></i></button>' +
+          '<button type="button" class="cc" id="ccCam" aria-label="Camera off"><i class="bi bi-camera-video-fill"></i></button>' +
+          '<button type="button" class="cc" id="ccFlip" aria-label="Switch camera"><i class="bi bi-arrow-repeat"></i></button>' +
+          '<button type="button" class="cc end" id="ccEnd" aria-label="End call"><i class="bi bi-telephone-x-fill"></i></button>' +
+        '</div>' +
+        '<div class="call-controls incoming">' +
+          '<button type="button" class="cc end" id="ccDecline" aria-label="Decline"><i class="bi bi-telephone-x-fill"></i></button>' +
+          '<button type="button" class="cc accept" id="ccAccept" aria-label="Answer"><i class="bi bi-telephone-fill"></i></button>' +
+        '</div>' +
+      '</div>',
+    ).appendTo('body');
+  }
+  function show(c, state, incoming) {
+    var $s = ui();
+    $s.prop('hidden', false).toggleClass('video', !!c.video).toggleClass('ringing-in', !!incoming).removeClass('connected');
+    $('#callAvatar').attr('src', c.user.img);
+    $('#callName').text(c.user.name);
+    $('#callState').text(state);
+    $('#ccCam, #ccFlip').toggle(!!c.video);
+    $('body').addClass('in-call');
+  }
+  function setState(t) { $('#callState').text(t); }
+  function hide() {
+    $('#callScreen').prop('hidden', true).removeClass('connected ringing-in');
+    $('body').removeClass('in-call');
+  }
+
+  /* ringing sound (made in the browser, no file needed) */
+  function ring(on) {
+    clearInterval(ringTimer);
+    if (ringTone) { try { ringTone.close(); } catch (e) {} ringTone = null; }
+    if (!on) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      ringTone = new Ctx();
+      var beep = function () {
+        if (!ringTone) return;
+        [0, 0.25].forEach(function (t) {
+          var o = ringTone.createOscillator(), g = ringTone.createGain();
+          o.frequency.value = 880; o.connect(g); g.connect(ringTone.destination);
+          g.gain.setValueAtTime(0.0001, ringTone.currentTime + t);
+          g.gain.exponentialRampToValueAtTime(0.15, ringTone.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, ringTone.currentTime + t + 0.2);
+          o.start(ringTone.currentTime + t); o.stop(ringTone.currentTime + t + 0.22);
+        });
+        if (navigator.vibrate) navigator.vibrate([300, 200, 300]);
+      };
+      beep();
+      ringTimer = setInterval(beep, 2000);
+    } catch (e) {}
+  }
+
+  /* ---------------- WebRTC ---------------- */
+  function peer(servers) {
+    pc = new RTCPeerConnection({ iceServers: servers });
+    local.getTracks().forEach(function (t) { pc.addTrack(t, local); });
+    pc.onicecandidate = function (e) {
+      if (!e.candidate || !call) return;
+      // The caller's first candidates can appear before the server has given the call an id: keep them until then.
+      if (call.id) post('/api/calls/' + call.id + '/signal/', { candidate: e.candidate.toJSON() });
+      else outbox.push(e.candidate.toJSON());
+    };
+    pc.ontrack = function (e) {
+      var stream = e.streams[0];
+      $('#remoteVideo')[0].srcObject = stream;
+      $('#remoteAudio')[0].srcObject = stream;
+      $('#remoteVideo')[0].play && $('#remoteVideo')[0].play().catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (!pc) return;
+      if (pc.connectionState === 'connected') connected();
+      if (pc.connectionState === 'failed') {
+        setState("Couldn't connect. Your networks may block calls.");
+        setTimeout(function () { hangUp(true); }, 2500);
+      }
+    };
+  }
+  function connected() {
+    ring(false);
+    $('#callScreen').addClass('connected');
+    startedAt = startedAt || Date.now();
+    clearInterval(clock);
+    clock = setInterval(function () {
+      var s = Math.round((Date.now() - startedAt) / 1000);
+      setState(Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2));
+    }, 1000);
+  }
+  function addCandidates(list) {
+    list.forEach(function (c) {
+      lastSignal = Math.max(lastSignal, c.id);
+      if (pc && pc.remoteDescription) pc.addIceCandidate(c.candidate).catch(function () {});
+      else pendingCandidates.push(c.candidate);
+    });
+  }
+  function flushCandidates() {
+    pendingCandidates.splice(0).forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); });
+  }
+  function poll() {
+    if (!call) return;
+    $.getJSON('/api/calls/' + call.id + '/', { after: lastSignal }).done(function (r) {
+      if (!call) return;
+      if (r.answer && pc && !pc.remoteDescription) {
+        pc.setRemoteDescription({ type: 'answer', sdp: r.answer }).then(flushCandidates);
+        setState('Connecting…');
+        ring(false);
+      }
+      addCandidates(r.candidates || []);
+      if (['declined', 'missed', 'ended', 'cancelled'].indexOf(r.status) > -1) {
+        setState({ declined: 'Call declined', missed: 'No answer', ended: 'Call ended', cancelled: 'Call ended' }[r.status]);
+        cleanup(1500);
+      }
+    }).fail(function (xhr) { if (xhr.status === 400 || xhr.status === 404) cleanup(0); });
+  }
+
+  /* ---------------- outgoing ---------------- */
+  function start(matchId, video, user) {
+    if (call) return showToast("You're already on a call", 'telephone');
+    call = { id: null, video: video, user: user };
+    show(call, 'Starting…', false);
+    $.when(config()).then(function (servers) {
+      return media(video).then(function (stream) {
+        local = stream;
+        $('#localVideo')[0].srcObject = stream;
+        peer(servers);
+        return pc.createOffer();
+      });
+    }).then(function (offer) {
+      return pc.setLocalDescription(offer).then(function () {
+        return post('/api/calls/start/', { match_id: matchId, video: video, sdp: offer.sdp });
+      });
+    }).then(function (r) {
+      call = r.call;
+      outbox.splice(0).forEach(function (c) { post('/api/calls/' + call.id + '/signal/', { candidate: c }); });
+      setState('Ringing…');
+      ring(true);
+      pollTimer = setInterval(poll, CALL_POLL);
+    }).catch(function (e) {
+      var msg = (e && e.responseJSON && e.responseJSON.error) || (e && e.message) || 'Could not start the call.';
+      showToast(msg, 'exclamation-circle-fill');
+      cleanup(0);
+    });
+  }
+
+  /* ---------------- incoming ---------------- */
+  var incoming = null;
+  function checkIncoming() {
+    if (call || document.hidden) return;
+    $.getJSON('/api/calls/incoming/').done(function (r) {
+      if (!r.call || call || declined[r.call.id]) return;
+      incoming = r.call;
+      call = r.call;
+      show(r.call, (r.call.video ? 'Video' : 'Voice') + ' call…', true);
+      ring(true);
+      pollTimer = setInterval(poll, CALL_POLL * 2); // notices if the caller hangs up
+    });
+  }
+  function accept() {
+    var c = incoming;
+    if (!c) return;
+    ring(false);
+    $('#callScreen').removeClass('ringing-in');
+    setState('Connecting…');
+    clearInterval(pollTimer);
+    $.when(config()).then(function (servers) {
+      return media(c.video).then(function (stream) {
+        local = stream;
+        $('#localVideo')[0].srcObject = stream;
+        peer(servers);
+        return pc.setRemoteDescription({ type: 'offer', sdp: c.offer });
+      });
+    }).then(function () {
+      flushCandidates();
+      return pc.createAnswer();
+    }).then(function (answer) {
+      return pc.setLocalDescription(answer).then(function () {
+        return post('/api/calls/' + c.id + '/answer/', { sdp: answer.sdp });
+      });
+    }).then(function () {
+      pollTimer = setInterval(poll, CALL_POLL);
+      poll();
+    }).catch(function (e) {
+      var msg = (e && e.responseJSON && e.responseJSON.error) || (e && e.message) || 'Could not answer.';
+      showToast(msg, 'exclamation-circle-fill');
+      hangUp(true);
+    });
+  }
+  function decline() {
+    if (!incoming) return;
+    declined[incoming.id] = true;
+    post('/api/calls/' + incoming.id + '/decline/');
+    cleanup(0);
+  }
+
+  /* ---------------- hang up / clean up ---------------- */
+  function hangUp(silent) {
+    if (call && call.id) post('/api/calls/' + call.id + '/end/');
+    if (!silent) setState('Call ended');
+    cleanup(silent ? 0 : 800);
+  }
+  function cleanup(delay) {
+    ring(false);
+    clearInterval(pollTimer);
+    clearInterval(clock);
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (local) { local.getTracks().forEach(function (t) { t.stop(); }); local = null; }
+    var ended = call;
+    call = incoming = null;
+    lastSignal = 0; startedAt = null; pendingCandidates = []; outbox = [];
+    setTimeout(function () {
+      if (!call) hide();
+      $('#remoteVideo, #localVideo, #remoteAudio').each(function () { this.srcObject = null; });
+    }, delay || 0);
+    if (ended && location.pathname === '/messages/') setTimeout(function () { $(document).trigger('call-ended'); }, 600);
+  }
+
+  /* ---------------- controls ---------------- */
+  $(document).on('click', '#ccEnd', function () { hangUp(false); });
+  $(document).on('click', '#ccAccept', accept);
+  $(document).on('click', '#ccDecline', decline);
+  $(document).on('click', '#ccMute', function () {
+    if (!local) return;
+    var t = local.getAudioTracks()[0];
+    t.enabled = !t.enabled;
+    $(this).toggleClass('off', !t.enabled).find('i').attr('class', 'bi bi-' + (t.enabled ? 'mic-fill' : 'mic-mute-fill'));
+  });
+  $(document).on('click', '#ccCam', function () {
+    if (!local || !local.getVideoTracks()[0]) return;
+    var t = local.getVideoTracks()[0];
+    t.enabled = !t.enabled;
+    $(this).toggleClass('off', !t.enabled).find('i').attr('class', 'bi bi-' + (t.enabled ? 'camera-video-fill' : 'camera-video-off-fill'));
+  });
+  $(document).on('click', '#ccFlip', function () {
+    if (!local || !pc) return;
+    facing = facing === 'user' ? 'environment' : 'user';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } }).then(function (s) {
+      var nt = s.getVideoTracks()[0], sender = pc.getSenders().find(function (x) { return x.track && x.track.kind === 'video'; });
+      if (sender) sender.replaceTrack(nt);
+      local.getVideoTracks().forEach(function (t) { t.stop(); local.removeTrack(t); });
+      local.addTrack(nt);
+      $('#localVideo')[0].srcObject = local;
+    }).catch(function () { showToast("Couldn't switch camera", 'camera-video-off'); });
+  });
+  window.addEventListener('beforeunload', function () {
+    if (call && call.id) fetch('/api/calls/' + call.id + '/end/', { method: 'POST', keepalive: true, headers: { 'X-CSRFToken': csrf() } });
+  });
+
+  window.DarlovaCall = { start: start, hangUp: hangUp };
+
+  $(function () {
+    if (!$('body').hasClass('app-shell') || !window.RTCPeerConnection) return;
+    checkIncoming();
+    setInterval(checkIncoming, RING_POLL);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkIncoming(); });
+  });
+})();

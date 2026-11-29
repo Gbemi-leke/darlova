@@ -1,0 +1,88 @@
+{% extends "frontend/legal/base.html" %}
+{% block title %}Terms of Service — Darlova{% endblock %}
+{% block description %}The rules for using Darlova.{% endblock %}
+{% block page_title %}Terms of Service{% endblock %}
+
+{% block intro %}
+<p>Welcome to Darlova. These terms are an agreement between you and Darlova ("we", "us") about using darlova.com
+and the Darlova app (together, the "Service"). By creating an account you agree to them, so please read them.</p>
+{% endblock %}
+
+{% block body %}
+<h2 id="eligibility">1. Who can use Darlova</h2>
+<ul>
+  <li>You must be <strong>18 or older</strong>. We remove accounts we believe belong to anyone younger.</li>
+  <li>You must be legally able to agree to these terms and not be barred from using the Service under any law.</li>
+  <li>You must not have been convicted of a sexual or violent offence, or be required to register as a sex offender anywhere.</li>
+  <li>One person, one account. Your account is for you only. Don't share it or sell it.</li>
+</ul>
+
+<h2 id="account">2. Your account</h2>
+<ul>
+  <li>Give true information about yourself, including your age, and keep it up to date.</li>
+  <li>Use photos that are of you, recent and clear. Photos of other people, celebrities or children are not allowed.</li>
+  <li>Keep your password safe. You're responsible for what happens on your account. Tell us at once if you think someone else has used it.</li>
+  <li>You can delete your account at any time in <em>Settings → Delete account</em>.</li>
+</ul>
+
+<h2 id="conduct">3. How you must behave</h2>
+<p>Be respectful, honest and kind. You agree not to:</p>
+<ul>
+  <li>harass, threaten, bully, stalk, intimidate or abuse anyone;</li>
+  <li>post or send nudity, sexual content involving anyone without consent, hate speech, violence or anything illegal;</li>
+  <li>pretend to be someone else, or misrepresent your age, identity or relationship status;</li>
+  <li>ask for or send money, gifts, bank details or financial help, or run any scam, investment, crypto or romance fraud;</li>
+  <li>advertise, sell, promote other services, or use Darlova for sex work or escort services;</li>
+  <li>share another person's private information, photos or messages without their permission;</li>
+  <li>use bots, scrapers or automated tools, or try to break, hack or overload the Service.</li>
+</ul>
+<p>Our <a href="{% url 'guidelines' %}">Community guidelines</a> explain this in more detail and form part of these terms.</p>
+
+<h2 id="content">4. Your content</h2>
+<p>You own the photos, text and messages you add ("your content"). You give us a worldwide, non-exclusive,
+royalty-free licence to store, display and process your content only to run, improve and promote the Service
+(for example, showing your profile to other members, or on our homepage if you allow it in Settings).
+This licence ends when you delete the content or your account, except for copies we must keep by law or for safety.</p>
+<p>You confirm you have the right to share your content and that it doesn't break these terms or anyone's rights.</p>
+
+<h2 id="safety">5. Safety and verification</h2>
+<ul>
+  <li>We review selfie verifications, reports and profiles to keep Darlova safe, but <strong>we cannot run criminal
+    background checks</strong> and we don't guarantee anyone's identity, intentions or behaviour.</li>
+  <li>You are responsible for your own interactions with other members. Read our <a href="{% url 'safety' %}">Safety centre</a>
+    before meeting anyone, meet in public and tell a friend where you'll be.</li>
+  <li>If someone breaks these terms, report them from their profile or chat. In an emergency, call <strong>112</strong>.</li>
+</ul>
+
+<h2 id="premium">6. Premium and payments</h2>
+<p>Some features may need a paid subscription ("Premium"). Prices, billing periods and what's included are shown
+before you pay. Unless stated otherwise, subscriptions renew automatically until you cancel, and payments are
+non-refundable except where the law requires a refund. Payments are processed by our payment partners; we never
+see or store your full card details.</p>
+
+<h2 id="moderation">7. Moderation, suspension and termination</h2>
+<p>We may remove content, limit features, suspend or close any account that we reasonably believe breaks these terms,
+puts others at risk or breaks the law. Where it's safe and lawful, we'll tell you why. If you think we got it wrong,
+email us and we'll review it.</p>
+
+<h2 id="disclaimers">8. Disclaimers</h2>
+<p>The Service is provided "as is". We work hard to keep it running and safe, but we can't promise it will always be
+available, error-free or that you will find a match. We are not responsible for the behaviour of members, online or offline.</p>
+
+<h2 id="liability">9. Limits on our liability</h2>
+<p>To the fullest extent the law allows, Darlova is not liable for indirect, incidental or consequential losses, or for
+anything a member says or does. Our total liability to you for any claim is limited to the amount you paid us in the
+12 months before the claim, or ₦50,000 if you paid nothing. Nothing in these terms limits liability that cannot be
+limited by law.</p>
+
+<h2 id="changes">10. Changes to these terms</h2>
+<p>We may update these terms as Darlova grows. If a change is important, we'll tell you in the app or by email before
+it takes effect. Continuing to use Darlova after that means you accept the new terms.</p>
+
+<h2 id="law">11. Governing law</h2>
+<p>These terms are governed by the laws of the Federal Republic of Nigeria. Any dispute will be handled by the courts
+of Lagos State, unless the law where you live gives you the right to bring a claim there.</p>
+
+<h2 id="contact">12. Contact</h2>
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

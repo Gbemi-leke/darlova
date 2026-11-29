@@ -199,15 +199,35 @@
           <input class="form-check-input sw" type="checkbox" data-pref="notify_likes"{% if p.notify_likes %} checked{% endif %} aria-label="Likes" />
         </div>
       </div>
+      <h3 class="h6 fw-bold mt-4 mb-1 text-muted-2">Email</h3>
       <div class="set-row">
         <div>
-          <strong>Email updates</strong>
-          <div class="small text-muted-2">Tips, news and offers.</div>
+          <strong>New match emails</strong>
+          <div class="small text-muted-2">An email when you get a new match.</div>
         </div>
         <div class="form-check form-switch m-0">
-          <input class="form-check-input sw" type="checkbox" data-pref="email_updates"{% if p.email_updates %} checked{% endif %} aria-label="Email updates" />
+          <input class="form-check-input sw" type="checkbox" data-pref="email_matches"{% if p.email_matches %} checked{% endif %} aria-label="New match emails" />
         </div>
       </div>
+      <div class="set-row">
+        <div>
+          <strong>Message emails</strong>
+          <div class="small text-muted-2">If you're away, an email when a match messages you (at most every 3 hours).</div>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input sw" type="checkbox" data-pref="email_messages"{% if p.email_messages %} checked{% endif %} aria-label="Message emails" />
+        </div>
+      </div>
+      <div class="set-row">
+        <div>
+          <strong>Weekly summary</strong>
+          <div class="small text-muted-2">Mondays: your likes, profile views and matches from the past week.</div>
+        </div>
+        <div class="form-check form-switch m-0">
+          <input class="form-check-input sw" type="checkbox" data-pref="email_updates"{% if p.email_updates %} checked{% endif %} aria-label="Weekly summary" />
+        </div>
+      </div>
+      <h3 class="h6 fw-bold mt-4 mb-1 text-muted-2">This device</h3>
       <div class="set-row">
         <div>
           <strong>Phone notifications</strong>
@@ -217,6 +237,13 @@
           <button class="btn btn-glass btn-sm" id="pushTest" hidden>Send test</button>
           <button class="btn btn-brand btn-sm" id="pushBtn">Turn on</button>
         </div>
+      </div>
+      <div class="set-row">
+        <div>
+          <strong>Camera and microphone</strong>
+          <div class="small text-muted-2" id="mediaStatus">Needed for voice and video calls. Darlova asks the first time you call.</div>
+        </div>
+        <button class="btn btn-glass btn-sm" id="mediaBtn">Check</button>
       </div>
     </section>
 
@@ -275,13 +302,13 @@
       <div class="set-row">
         <div>
           <strong>Password</strong>
-          <div class="small text-muted-2">Use 8+ characters that aren't easy to guess.</div>
+          <div class="small text-muted-2">{% if has_password %}Use 8+ characters that aren't easy to guess.{% else %}You joined with Google/Apple. Add a password to also log in with your email.{% endif %}</div>
         </div>
-        <button class="btn btn-glass btn-sm" data-bs-toggle="collapse" data-bs-target="#pwBox">Change</button>
+        <button class="btn btn-glass btn-sm" data-bs-toggle="collapse" data-bs-target="#pwBox">{% if has_password %}Change{% else %}Add password{% endif %}</button>
       </div>
       <div class="collapse" id="pwBox">
         <form class="row g-3 py-3" id="pwForm">
-          <div class="col-md-4">
+          {% if has_password %}<div class="col-md-4">
             <input
               type="password"
               class="form-control"
@@ -290,7 +317,7 @@
               aria-label="Current password"
               autocomplete="current-password"
               required />
-          </div>
+          </div>{% endif %}
           <div class="col-md-4">
             <input
               type="password"
@@ -307,13 +334,35 @@
       </div>
       <div class="set-row">
         <div>
-          <strong>Two-factor authentication <span class="chip ms-1 py-0">Coming soon</span></strong>
-          <div class="small text-muted-2">Add a code from SMS when you log in.</div>
+          <strong>2-step login</strong>
+          <div class="small text-muted-2" id="twofaStatus">
+            {% if p.two_factor == "app" %}On · code from your authenticator app. {{ backup_left }} backup code{{ backup_left|pluralize }} left.
+            {% elif p.two_factor == "email" %}On · code sent to your email. {{ backup_left }} backup code{{ backup_left|pluralize }} left.
+            {% else %}Off. Ask for a code when you log in, so nobody else can get into your account.{% endif %}
+          </div>
         </div>
-        <div class="form-check form-switch m-0">
-          <input class="form-check-input" type="checkbox" id="twofa" aria-label="Two-factor authentication" disabled />
+        <div class="d-flex gap-2 flex-shrink-0">
+          {% if p.two_factor %}
+          <button class="btn btn-glass btn-sm" id="twofaCodes">New backup codes</button>
+          <button class="btn btn-glass btn-sm" id="twofaOff">Turn off</button>
+          {% else %}
+          <button class="btn btn-brand btn-sm" data-bs-toggle="modal" data-bs-target="#twofaModal">Turn on</button>
+          {% endif %}
         </div>
       </div>
+      <div class="set-row">
+        <div>
+          <strong>Connected accounts</strong>
+          <div class="small text-muted-2">Log in with one tap.</div>
+          <div class="d-flex flex-wrap gap-2 mt-2">
+            {% for acc in social_accounts %}
+            <span class="chip"><i class="bi bi-{{ acc.provider }}"></i> {{ acc.get_provider_display }} · {{ acc.email }}
+              <button class="btn btn-link p-0 ms-1 small unlink" data-provider="{{ acc.provider }}" aria-label="Disconnect {{ acc.get_provider_display }}">✕</button></span>
+            {% empty %}<span class="small text-muted-2">None connected.</span>{% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="mt-2" style="max-width: 340px">{% include "partials/social_buttons.html" with label="Connect" divider="none" %}</div>
       <div class="set-row">
         <div>
           <strong>Other devices</strong>
@@ -364,10 +413,49 @@
           to confirm.
         </p>
         <input class="form-control mb-2" id="delInput" aria-label="Type DELETE to confirm" autocomplete="off" />
-        <input type="password" class="form-control mb-3" id="delPass" placeholder="Your password" aria-label="Your password" autocomplete="current-password" />
+        {% if has_password %}<input type="password" class="form-control mb-3" id="delPass" placeholder="Your password" aria-label="Your password" autocomplete="current-password" />{% else %}<input type="hidden" id="delPass" value="">{% endif %}
         <div class="d-flex gap-2 justify-content-end">
           <button class="btn btn-glass" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-danger" id="delBtn" disabled>Delete forever</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="twofaModal" tabindex="-1" aria-labelledby="twofaTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content p-3">
+      <div class="modal-body">
+        <h2 class="h4 fw-bold" id="twofaTitle"><i class="bi bi-shield-lock text-brand me-1"></i> Turn on 2-step login</h2>
+        <div id="twofaPick">
+          <p class="text-muted-2 small">Choose how you'll get your login code.</p>
+          <div class="d-grid gap-2">
+            <button class="glass glass-flat p-3 text-start border-0" data-method="app" style="border-radius: 16px">
+              <strong><i class="bi bi-phone me-1"></i> Authenticator app</strong> <span class="chip py-0 ms-1">Most secure</span>
+              <div class="small text-muted-2">Google Authenticator, Microsoft Authenticator, Authy…</div>
+            </button>
+            <button class="glass glass-flat p-3 text-start border-0" data-method="email" style="border-radius: 16px">
+              <strong><i class="bi bi-envelope me-1"></i> Email code</strong>
+              <div class="small text-muted-2">We email you a code each time you log in.</div>
+            </button>
+          </div>
+        </div>
+        <div id="twofaSetup" hidden>
+          <div id="twofaQr" class="text-center my-3"></div>
+          <p class="small text-muted-2 text-center" id="twofaHelp"></p>
+          <input class="form-control form-control-lg text-center fw-bold mb-3" id="twofaCode" inputmode="numeric" maxlength="6"
+            placeholder="123456" autocomplete="one-time-code" style="letter-spacing: 0.3em">
+          <button class="btn btn-brand w-100" id="twofaConfirm">Confirm</button>
+        </div>
+        <div id="twofaDone" hidden>
+          <p class="fw-semibold mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i> 2-step login is on.</p>
+          <p class="small text-muted-2">Save these backup codes somewhere safe. Each works once if you can't get a code.</p>
+          <pre class="glass glass-flat p-3 text-center fw-bold" id="twofaCodesList" style="border-radius: 14px; letter-spacing: .08em"></pre>
+          <div class="d-flex gap-2">
+            <button class="btn btn-glass flex-grow-1" id="copyCodes"><i class="bi bi-clipboard me-1"></i> Copy</button>
+            <button class="btn btn-brand flex-grow-1" onclick="location.reload()">Done</button>
+          </div>
         </div>
       </div>
     </div>
@@ -395,4 +483,5 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'backend/js/settings.js' %}"></script>{% endblock %}
+{% block extra_js %}
+<script src="{% static 'frontend/js/social.js' %}"></script><script src="{% static 'backend/js/settings.js' %}"></script>{% endblock %}

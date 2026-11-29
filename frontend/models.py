@@ -112,7 +112,16 @@ class Profile(models.Model):
     notify_matches = models.BooleanField(default=True)
     notify_messages = models.BooleanField(default=True)
     notify_likes = models.BooleanField(default=True)
-    email_updates = models.BooleanField(default=False)
+    email_updates = models.BooleanField("weekly summary and news by email", default=False)
+    email_matches = models.BooleanField("email me about new matches", default=True)
+    email_messages = models.BooleanField("email me about messages while I'm away", default=True)
+    last_message_email_at = models.DateTimeField(null=True, blank=True)
+
+    # Account safety
+    suspended_reason = models.CharField(max_length=200, blank=True)
+    two_factor = models.CharField(max_length=10, blank=True, choices=[("", "Off"), ("app", "Authenticator app"), ("email", "Email code")])
+    totp_secret = models.CharField(max_length=64, blank=True)
+    backup_codes = models.JSONField(default=list, blank=True)  # hashed one-time codes
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -170,3 +179,20 @@ class PasswordResetCode(models.Model):
     @property
     def is_valid(self):
         return not self.used and self.attempts < self.MAX_ATTEMPTS and timezone.now() - self.created_at < self.LIFETIME
+
+
+class SocialAccount(models.Model):
+    """A Google or Apple account linked to a Darlova account (for one-tap login)."""
+
+    PROVIDERS = [("google", "Google"), ("apple", "Apple")]
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="social_accounts")
+    provider = models.CharField(max_length=10, choices=PROVIDERS)
+    uid = models.CharField(max_length=255)
+    email = models.EmailField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["provider", "uid"], name="one_link_per_social_account")]
+
+    def __str__(self):
+        return f"{self.user} · {self.provider}"
