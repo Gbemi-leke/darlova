@@ -344,7 +344,7 @@
   function closeCallAlert(id) {
     if (!id || !navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
     navigator.serviceWorker.getRegistration().then(function (reg) {
-      if (reg && reg.getNotifications) reg.getNotifications().then(function (list) {
+      if (reg && typeof reg.getNotifications === 'function') reg.getNotifications().then(function (list) {
         list.forEach(function (n) { if (n.tag && n.tag.indexOf('call-' + id + '-') === 0) n.close(); });
       });
     }).catch(function () {});

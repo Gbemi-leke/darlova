@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.views.decorators.cache import cache_control
 
-APP_VERSION = "7"  # bump to make every installed app refresh its offline cache
+APP_VERSION = "8"  # bump to make every installed app refresh its offline cache
 
 
 @cache_control(max_age=3600)
@@ -149,35 +149,41 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
   const title = d.title || 'Darlova';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
-    // A call: tell any open Darlova window to ring right now instead of waiting for its next check.
-    if (d.call) wins.forEach((w) => w.postMessage({ type: 'incoming-call', call: d.call }));
-    // Always show the alert: iPhones cancel notifications for sites whose pushes show nothing,
-    // and the open app closes the call alert itself once the call is answered or ends.
-    // A repeat "is calling…" alert replaces the previous one, so the screen shows one call alert
-    // but the sound plays each time, like ringing.
-    const clearOld = d.call
-      ? self.registration.getNotifications().then((list) => list.forEach((n) => {
-          if (n.tag && n.tag.indexOf('call-' + d.call + '-') === 0 && n.tag !== d.tag) n.close();
-        })).catch(() => {})
-      : Promise.resolve();
-    return clearOld.then(() => Promise.all([
-      self.registration.showNotification(title, {
-        body: d.body || '',
-        icon: d.icon,
-        badge: d.badge,
-        tag: d.tag || undefined,          // a new message from the same chat replaces the old alert
-        renotify: !!d.tag,
-        requireInteraction: !!d.call,     // calls stay on screen until answered or dismissed
-        vibrate: d.call ? [400, 200, 400, 200, 400] : undefined,
-        data: { url: d.url || '/discover/' },
-      }),
+  // Show the alert FIRST and never let anything else stop it: an iPhone turns off notifications
+  // for a site whose push arrives without showing one.
+  const shown = self.registration.showNotification(title, {
+    body: d.body || '',
+    icon: d.icon,
+    badge: d.badge,
+    tag: d.tag || undefined,          // a new message from the same chat replaces the old alert
+    renotify: !!d.tag,
+    requireInteraction: !!d.call,     // calls stay on screen until answered or dismissed
+    vibrate: d.call ? [400, 200, 400, 200, 400] : undefined,
+    data: { url: d.url || '/discover/' },
+  });
+  const extras = shown.then(() => {
+    const jobs = [];
+    try {
       // red number on the app icon (where the phone supports it)
-      (d.count != null && self.navigator && 'setAppBadge' in self.navigator)
-        ? (d.count ? self.navigator.setAppBadge(d.count) : self.navigator.clearAppBadge()).catch(() => {})
-        : Promise.resolve(),
-    ]));
-  }));
+      if (d.count != null && self.navigator && 'setAppBadge' in self.navigator) {
+        jobs.push((d.count ? self.navigator.setAppBadge(d.count) : self.navigator.clearAppBadge()).catch(() => {}));
+      }
+      if (d.call) {
+        // tell an open Darlova window to ring right now
+        jobs.push(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+          .then((wins) => wins.forEach((w) => w.postMessage({ type: 'incoming-call', call: d.call })))
+          .catch(() => {}));
+        // a repeat "is calling…" alert replaces the previous one (where the phone allows it)
+        if (typeof self.registration.getNotifications === 'function') {
+          jobs.push(self.registration.getNotifications().then((list) => list.forEach((n) => {
+            if (n.tag && n.tag.indexOf('call-' + d.call + '-') === 0 && n.tag !== d.tag) n.close();
+          })).catch(() => {}));
+        }
+      }
+    } catch (err) { /* extras only */ }
+    return Promise.all(jobs);
+  }).catch(() => {});
+  e.waitUntil(Promise.all([shown, extras]));
 });
 
 self.addEventListener('notificationclick', (e) => {
