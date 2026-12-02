@@ -290,6 +290,7 @@
   function accept() {
     var c = incoming;
     if (!c) return;
+    closeCallAlert(c.id);
     ring(false);
     // Unlock sound now, while we still have the tap (some phones block audio started later).
     try { var a = $('#remoteAudio')[0]; a.muted = true; a.play().catch(function () {}); } catch (e) {}
@@ -334,7 +335,16 @@
     if (!silent) setState('Call ended');
     cleanup(silent ? 0 : 800);
   }
+  function closeCallAlert(id) {
+    if (!id || !navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (reg && reg.getNotifications) reg.getNotifications({ tag: 'call-' + id }).then(function (list) {
+        list.forEach(function (n) { n.close(); });
+      });
+    }).catch(function () {});
+  }
   function cleanup(delay) {
+    if (call) closeCallAlert(call.id);
     ring(false);
     clearInterval(pollTimer);
     clearInterval(clock); clock = null;

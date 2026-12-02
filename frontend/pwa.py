@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.views.decorators.cache import cache_control
 
-APP_VERSION = "5"  # bump to make every installed app refresh its offline cache
+APP_VERSION = "6"  # bump to make every installed app refresh its offline cache
 
 
 @cache_control(max_age=3600)
@@ -152,8 +152,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
     // A call: tell any open Darlova window to ring right now instead of waiting for its next check.
     if (d.call) wins.forEach((w) => w.postMessage({ type: 'incoming-call', call: d.call }));
-    // If Darlova is open on screen it rings by itself, so no notification is needed.
-    if (d.call && wins.some((w) => w.focused || w.visibilityState === 'visible')) return;
+    // Always show the alert: iPhones cancel notifications for sites whose pushes show nothing,
+    // and the open app closes the call alert itself once the call is answered or ends.
     return Promise.all([
       self.registration.showNotification(title, {
         body: d.body || '',
