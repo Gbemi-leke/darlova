@@ -49,7 +49,8 @@ def _send(subs, payload, ttl=60 * 60 * 24, urgency="normal"):
             log.exception("Push failed for %s", sub.user_id)
 
 
-def send(users, title, body, url="/discover/", tag=None, badge_count=None, urgent=False, ttl=None, extra=None):
+def send(users, title, body, url="/discover/", tag=None, badge_count=None, urgent=False, ttl=None, extra=None,
+         sync=False):
     """Send a push to every device of `users` (a user, a list or a queryset). Runs in the background."""
     if not enabled():
         return
@@ -71,7 +72,9 @@ def send(users, title, body, url="/discover/", tag=None, badge_count=None, urgen
         **(extra or {}),
     }
     opts = {"ttl": ttl or 60 * 60 * 24, "urgency": "high" if urgent else "normal"}
-    if getattr(settings, "PUSH_SYNC", False):  # tests
+    # Calls send straight away inside the request: on shared hosting a background thread can be paused
+    # between requests, which would delay the ring.
+    if sync or getattr(settings, "PUSH_SYNC", False):
         _send(subs, payload, **opts)
     else:
         threading.Thread(target=_send, args=(subs, payload), kwargs=opts, daemon=True).start()

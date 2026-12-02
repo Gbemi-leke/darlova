@@ -237,6 +237,11 @@
         waitForConnection();
       }
       addCandidates(r.candidates || []);
+      // still ringing on their side: ask for another alert every few seconds (that's the "ring" on a closed phone)
+      if (r.status === 'ringing' && call.outgoing && Date.now() - (call.lastRing || 0) > 4000) {
+        call.lastRing = Date.now();
+        post('/api/calls/' + call.id + '/ring/', {});
+      }
       if (['declined', 'missed', 'ended', 'cancelled'].indexOf(r.status) > -1) {
         setState({ declined: 'Call declined', missed: 'No answer', ended: 'Call ended', cancelled: 'Call ended' }[r.status]);
         cleanup(1500);
@@ -263,6 +268,7 @@
       });
     }).then(function (r) {
       call = r.call;
+      call.outgoing = true; call.lastRing = Date.now();
       outbox.splice(0).forEach(function (c) { post('/api/calls/' + call.id + '/signal/', { candidate: c }); });
       setState('Ringing…');
       ring(true, 'out');
@@ -338,8 +344,8 @@
   function closeCallAlert(id) {
     if (!id || !navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
     navigator.serviceWorker.getRegistration().then(function (reg) {
-      if (reg && reg.getNotifications) reg.getNotifications({ tag: 'call-' + id }).then(function (list) {
-        list.forEach(function (n) { n.close(); });
+      if (reg && reg.getNotifications) reg.getNotifications().then(function (list) {
+        list.forEach(function (n) { if (n.tag && n.tag.indexOf('call-' + id + '-') === 0) n.close(); });
       });
     }).catch(function () {});
   }

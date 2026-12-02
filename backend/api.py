@@ -893,11 +893,42 @@ def call_start(request):
         raise ValueError(f"{other.display_name} is on another call. Try again soon.")
     Call.objects.filter(caller=me, status=Call.RINGING).update(status=Call.CANCELLED, ended_at=timezone.now())
     call = Call.objects.create(match=match, caller=me, callee=other, video=as_bool(d.get("video")), offer=d["sdp"])
-    from . import push
-    push.send(other, f"{me.display_name} is calling…", "Tap to answer the " + ("video" if call.video else "voice") + " call",
-              url=f"/messages/?id={match.pk}&call={call.pk}", tag=f"call-{call.pk}",
-              urgent=True, ttl=Call.RING_SECONDS, extra={"call": call.pk})
+    _ring_push(call, 1)
     return ok(call=_call_json(call, me))
+
+
+RING_REPEAT = 4      # seconds between repeat alerts
+RING_MAX = 9         # alerts per call (about 35 seconds)
+
+
+def _ring_push(call, n):
+    """One "is calling…" alert. Phones (iPhone especially) can't loop a ringtone for a web app, so the caller's
+    screen asks for a fresh alert every few seconds: each one plays the notification sound, like a ring."""
+    from . import push
+    me = call.caller
+    push.send(call.callee, f"{me.display_name} is calling…",
+              "Tap to answer the " + ("video" if call.video else "voice") + " call",
+              url=f"/messages/?id={call.match_id}&call={call.pk}", tag=f"call-{call.pk}-{n}",
+              urgent=True, ttl=Call.RING_SECONDS, extra={"call": call.pk, "ring": n}, sync=True)
+
+
+@require_POST
+@api
+def call_ring(request, call_id):
+    """Asked by the caller's screen every few seconds while the other phone hasn't answered."""
+    from django.core.cache import cache
+    call = get_object_or_404(Call, pk=call_id, caller=request.user)
+    _expire_ringing(call)
+    if call.status != Call.RINGING:
+        return ok(ringing=False)
+    key = f"call-ring-{call.pk}"
+    n = cache.get(key, 1)
+    age = (timezone.now() - call.created_at).total_seconds()
+    if n >= RING_MAX or age < n * (RING_REPEAT - 1):   # too many, or asked too soon
+        return ok(ringing=True)
+    cache.set(key, n + 1, Call.RING_SECONDS + 30)
+    _ring_push(call, n + 1)
+    return ok(ringing=True)
 
 
 @require_GET

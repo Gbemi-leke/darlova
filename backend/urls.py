@@ -47,6 +47,7 @@ urlpatterns = [
     path("api/calls/<int:call_id>/decline/", api.call_decline, name="api_call_decline"),
     path("api/calls/<int:call_id>/end/", api.call_end, name="api_call_end"),
     path("api/calls/<int:call_id>/signal/", api.call_signal, name="api_call_signal"),
+    path("api/calls/<int:call_id>/ring/", api.call_ring, name="api_call_ring"),
     path("api/messages/<int:msg_id>/react/", api.message_react, name="api_message_react"),
     path("api/messages/<int:msg_id>/unsend/", api.message_unsend, name="api_message_unsend"),
 

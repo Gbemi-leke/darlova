@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.views.decorators.cache import cache_control
 
-APP_VERSION = "6"  # bump to make every installed app refresh its offline cache
+APP_VERSION = "7"  # bump to make every installed app refresh its offline cache
 
 
 @cache_control(max_age=3600)
@@ -154,7 +154,14 @@ self.addEventListener('push', (e) => {
     if (d.call) wins.forEach((w) => w.postMessage({ type: 'incoming-call', call: d.call }));
     // Always show the alert: iPhones cancel notifications for sites whose pushes show nothing,
     // and the open app closes the call alert itself once the call is answered or ends.
-    return Promise.all([
+    // A repeat "is calling…" alert replaces the previous one, so the screen shows one call alert
+    // but the sound plays each time, like ringing.
+    const clearOld = d.call
+      ? self.registration.getNotifications().then((list) => list.forEach((n) => {
+          if (n.tag && n.tag.indexOf('call-' + d.call + '-') === 0 && n.tag !== d.tag) n.close();
+        })).catch(() => {})
+      : Promise.resolve();
+    return clearOld.then(() => Promise.all([
       self.registration.showNotification(title, {
         body: d.body || '',
         icon: d.icon,
@@ -169,7 +176,7 @@ self.addEventListener('push', (e) => {
       (d.count != null && self.navigator && 'setAppBadge' in self.navigator)
         ? (d.count ? self.navigator.setAppBadge(d.count) : self.navigator.clearAppBadge()).catch(() => {})
         : Promise.resolve(),
-    ]);
+    ]));
   }));
 });
 
