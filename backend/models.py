@@ -103,6 +103,7 @@ class Message(models.Model):
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     reaction = models.CharField(max_length=8, blank=True)  # emoji added by the other member
     is_deleted = models.BooleanField(default=False)       # "Unsend" keeps a placeholder
+    edited_at = models.DateTimeField(null=True, blank=True)  # set when the sender fixes a typo
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     read_at = models.DateTimeField(null=True, blank=True)
 

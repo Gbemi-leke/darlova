@@ -12,6 +12,7 @@ $(function () {
     lastId = 0,
     rendered = {}, // message id -> true
     replyTo = null, // {id, who, body}
+    editing = null, // message being edited
     chatReq = null,
     typingSentAt = 0;
 
@@ -92,16 +93,11 @@ $(function () {
       : '';
     var text = m.deleted ? '<em class="unsent"><i class="bi bi-slash-circle me-1"></i>Message unsent</em>' : esc(m.body);
     var photo = m.image && !m.deleted ? '<img class="msg-photo" src="' + esc(m.image) + '" alt="Photo" loading="lazy">' : '';
-    var tools = m.deleted ? '' :
-      '<div class="msg-tools">' +
-      '<button type="button" class="t-reply" aria-label="Reply"><i class="bi bi-reply"></i></button>' +
-      (m.mine ? '<button type="button" class="t-unsend" aria-label="Unsend"><i class="bi bi-trash3"></i></button>'
-              : '<button type="button" class="t-react" aria-label="React with a heart"><i class="bi bi-heart"></i></button>') +
-      '</div>';
+    var tools = '';
     return (
       '<div class="msg-row ' + who + '" data-id="' + m.id + '" data-at="' + m.at + '">' +
       '<div class="bubble ' + who + (photo ? ' has-photo' : '') + '">' + quote + photo + (text ? '<span class="txt">' + text + '</span>' : '<span class="txt"></span>') +
-      '<span class="time">' + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ticks(m) + '</span>' +
+      '<span class="time">' + (m.edited && !m.deleted ? '<span class="edited">Edited · </span>' : '') + new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ticks(m) + '</span>' +
       (m.reaction ? '<span class="react">' + esc(m.reaction) + '</span>' : '') +
       '</div>' + tools + '</div>'
     );
@@ -161,6 +157,11 @@ $(function () {
         m.deleted = true;
         $row.find('.txt').html('<em class="unsent"><i class="bi bi-slash-circle me-1"></i>Message unsent</em>');
         $row.find('.msg-tools,.react,.reply-quote,.time i').remove();
+      }
+      if (!c.deleted && c.edited && c.body != null && c.body !== m.body) {
+        m.body = c.body; m.edited = true;
+        $row.find('.txt').text(c.body);
+        if (!$row.find('.edited').length) $row.find('.time').prepend('<span class="edited">Edited · </span>');
       }
       if (c.reaction !== m.reaction) {
         m.reaction = c.reaction;
@@ -258,12 +259,7 @@ $(function () {
     cancelReply();
     api('POST', '/api/chats/' + active + '/send/', payload)
       .done(function (r) {
-        rendered[r.message.id] = true;
-        var $new = $(bubbleHtml(r.message));
-        $new.find('.bubble').css('animation', 'none');
-        $new.data('msg', r.message);
-        $row.replaceWith($new);
-        if (r.message.id > lastId) lastId = r.message.id;
+        placeSent($row, r.message);
         var c = chats.find(function (x) { return x.id === active; });
         if (c) { c.last = 'You: ' + text; c.lastAt = r.message.at; chats.sort(function (a, b) { return a.lastAt < b.lastAt ? 1 : -1; }); renderList(); }
       })
@@ -272,6 +268,17 @@ $(function () {
         $row.find('.retry').on('click', function () { $row.remove(); send(text); });
       });
     typingSentAt = 0;
+  }
+  // Swap the "sending…" bubble for the saved message. If the chat refresh already showed it
+  // (it can arrive while a photo is still uploading), just drop the placeholder, so it never shows twice.
+  function placeSent($row, msg) {
+    if (msg.id > lastId) lastId = msg.id;
+    if (rendered[msg.id]) { $row.remove(); return; }
+    rendered[msg.id] = true;
+    var $new = $(bubbleHtml(msg));
+    $new.find('.bubble').css('animation', 'none');
+    $new.data('msg', msg);
+    $row.replaceWith($new);
   }
   function cancelReply() {
     replyTo = null;
@@ -283,7 +290,8 @@ $(function () {
   $('#convSearch').on('input', renderList);
   $('#sendForm').on('submit', function (e) {
     e.preventDefault();
-    send($('#msgInput').val());
+    if (editing) saveEdit($('#msgInput').val());
+    else send($('#msgInput').val());
     $('#emojiPop').removeClass('show');
   });
   // Enter sends, Shift+Enter makes a new line; the box grows with the text.
@@ -293,7 +301,7 @@ $(function () {
         e.preventDefault();
         $('#sendForm').trigger('submit');
       }
-      if (e.key === 'Escape') cancelReply();
+      if (e.key === 'Escape') { cancelReply(); cancelEdit(); }
     })
     .on('input', function () {
       this.style.height = 'auto';
@@ -316,23 +324,162 @@ $(function () {
   });
   $(document).on('click', function () { $('#emojiPop').removeClass('show'); });
 
-  // Tap a bubble (phones) to show its Reply / React / Unsend buttons.
-  $('#chatBody').on('click', '.bubble', function () {
-    var $row = $(this).closest('.msg-row');
-    $('#chatBody .msg-row.show-tools').not($row).removeClass('show-tools');
-    $row.toggleClass('show-tools');
+  /* ---------------- message menu (tap or hold a message, like WhatsApp) ---------------- */
+  var REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'], EDIT_MINUTES = 15, menuRow = null, held = false, holdTimer = null;
+  function canEdit(m) {
+    return m.mine && !m.deleted && !m.call && !m.pending && m.body &&
+      Date.now() - new Date(m.at).getTime() < EDIT_MINUTES * 60 * 1000;
+  }
+  function openMenu($row) {
+    var m = $row.data('msg');
+    if (!m || m.pending || m.deleted || m.call) return;
+    menuRow = $row;
+    if (navigator.vibrate) navigator.vibrate(15);
+    $('#menuReacts').html(m.mine ? '' : REACTIONS.map(function (e) {
+      return '<button type="button" class="' + (m.reaction === e ? 'on' : '') + '" data-emoji="' + e + '">' + e + '</button>';
+    }).join('')).toggle(!m.mine);
+    var $preview = $row.find('.bubble').clone().css('animation', 'none');
+    $preview.find('.react').remove();
+    $('#menuPreview').empty().append($preview).toggleClass('me', !!m.mine);
+    var $list = $('#msgMenu .msg-menu-list');
+    $list.find('[data-act="copy"]').toggle(!!m.body);
+    $list.find('[data-act="edit"]').toggle(canEdit(m));
+    $list.find('[data-act="unsend"]').toggle(!!m.mine);
+    $('#msgMenu').prop('hidden', false).toggleClass('me', !!m.mine);
+    requestAnimationFrame(function () { $('#msgMenu').addClass('show'); });
+  }
+  function closeMenu() {
+    $('#msgMenu').removeClass('show');
+    setTimeout(function () { $('#msgMenu').prop('hidden', true); }, 150);
+  }
+  // Hold a message (phones) …
+  $('#chatBody')
+    .on('touchstart', '.bubble', function () {
+      var $row = $(this).closest('.msg-row');
+      held = false;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(function () { held = true; openMenu($row); }, 450);
+    })
+    .on('touchmove touchend touchcancel', '.bubble', function () { clearTimeout(holdTimer); })
+    // … right-click (computers) …
+    .on('contextmenu', '.bubble', function (e) {
+      e.preventDefault();
+      if (!held) openMenu($(this).closest('.msg-row'));
+    })
+    // … or just tap it. Tapping a photo opens it full screen instead.
+    .on('click', '.bubble', function (e) {
+      if (held) { held = false; return; }
+      if ($(e.target).closest('.msg-photo,.reply-quote,a').length) return;
+      openMenu($(this).closest('.msg-row'));
+    });
+  $('#msgMenu').on('click', function (e) { if (e.target === this || $(e.target).hasClass('msg-menu-inner')) closeMenu(); });
+  $(document).on('keydown', function (e) { if (e.key === 'Escape' && !$('#msgMenu').prop('hidden')) closeMenu(); });
+  $('#menuReacts').on('click', 'button', function () {
+    var $row = menuRow;
+    closeMenu();
+    react($row, $(this).data('emoji'));
   });
-  $('#chatBody').on('click', '.t-reply', function (e) {
-    e.stopPropagation();
-    var m = $(this).closest('.msg-row').data('msg');
-    if (!m || m.pending) return;
+  $('#msgMenu .msg-menu-list').on('click', 'button', function () {
+    var act = $(this).data('act'), $row = menuRow, m = $row && $row.data('msg');
+    closeMenu();
+    if (!m) return;
+    if (act === 'reply') startReply(m);
+    if (act === 'copy') copyText(m.body);
+    if (act === 'edit') startEdit(m, $row);
+    if (act === 'unsend') unsend(m);
+    if (act === 'forward') openForward(m);
+  });
+
+  function startReply(m) {
+    cancelEdit();
     replyTo = { id: m.id, mine: m.mine, body: m.body || (m.image ? '📷 Photo' : '') };
     $('#replyWho').text(m.mine ? 'Replying to yourself' : 'Replying to ' + activeUser.name);
     $('#replyText').text(replyTo.body);
     $('#replyBar').prop('hidden', false);
     $('#msgInput').trigger('focus');
-  });
+  }
   $('#replyCancel').on('click', cancelReply);
+
+  function copyText(text) {
+    var done = function () { showToast('Copied', 'clipboard-check'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+    function fallback() {
+      var t = $('<textarea readonly>').val(text).css({ position: 'fixed', opacity: 0 }).appendTo('body');
+      t[0].select();
+      try { document.execCommand('copy'); done(); } catch (e) { showToast("Couldn't copy", 'x-circle'); }
+      t.remove();
+    }
+  }
+
+  /* editing */
+  function startEdit(m, $row) {
+    cancelReply();
+    editing = { id: m.id, $row: $row, body: m.body };
+    $('#editText').text(m.body);
+    $('#editBar').prop('hidden', false);
+    $('#msgInput').val(m.body).trigger('input').trigger('focus');
+  }
+  function cancelEdit() {
+    if (!editing) return;
+    editing = null;
+    $('#editBar').prop('hidden', true);
+    $('#msgInput').val('').trigger('input');
+  }
+  $('#editCancel').on('click', cancelEdit);
+  function saveEdit(text) {
+    text = $.trim(text);
+    var e = editing;
+    if (!e) return;
+    if (!text) return showToast('Type the new message', 'pencil');
+    if (text === e.body) return cancelEdit();
+    cancelEdit();
+    var m = e.$row.data('msg');
+    api('POST', '/api/messages/' + e.id + '/edit/', { body: text }).done(function (r) {
+      applyChanges([{ id: e.id, deleted: false, edited: true, body: r.message.body, reaction: m ? m.reaction : '' }]);
+      loadList();
+    });
+  }
+
+  /* forwarding */
+  var forwarding = null, picked = {};
+  function openForward(m) {
+    forwarding = m; picked = {};
+    $('#forwardSearch').val('');
+    renderForward();
+    bootstrap.Modal.getOrCreateInstance('#forwardModal').show();
+  }
+  function renderForward() {
+    var q = $('#forwardSearch').val().toLowerCase();
+    var list = chats.filter(function (c) { return c.user.name.toLowerCase().indexOf(q) > -1; });
+    $('#forwardList').html(list.length ? list.map(function (c) {
+      return '<label class="forward-item' + (picked[c.id] ? ' on' : '') + '" data-id="' + c.id + '">' +
+        '<img src="' + esc(c.user.img) + '" alt=""><span class="flex-grow-1 text-truncate">' + esc(c.user.name) + '</span>' +
+        '<i class="bi ' + (picked[c.id] ? 'bi-check-circle-fill text-brand' : 'bi-circle text-muted-2') + '"></i></label>';
+    }).join('') : '<p class="text-muted-2 small text-center my-3">No chats found</p>');
+    var n = Object.keys(picked).length;
+    $('#forwardCount').text(n ? n + ' selected' : 'Pick up to 5 chats');
+    $('#forwardSend').prop('disabled', !n);
+  }
+  $('#forwardSearch').on('input', renderForward);
+  $('#forwardList').on('click', '.forward-item', function (e) {
+    e.preventDefault();
+    var id = $(this).data('id');
+    if (picked[id]) delete picked[id];
+    else if (Object.keys(picked).length < 5) picked[id] = true;
+    else showToast('You can forward to 5 chats at a time', 'info-circle');
+    renderForward();
+  });
+  $('#forwardSend').on('click', function () {
+    var ids = Object.keys(picked).map(Number), $b = $(this).prop('disabled', true);
+    api('POST', '/api/messages/' + forwarding.id + '/forward/', { match_ids: ids }).done(function (r) {
+      bootstrap.Modal.getInstance('#forwardModal').hide();
+      showToast(r.sent === 1 ? 'Forwarded' : 'Forwarded to ' + r.sent + ' chats', 'forward-fill');
+      if (ids.indexOf(active) > -1) poll();
+      loadList();
+    }).always(function () { $b.prop('disabled', false); });
+  });
 
   /* ---------------- photos ---------------- */
   $('#photoBtn').on('click', function () { if (active) $('#photoInput').trigger('click'); });
@@ -356,12 +503,7 @@ $(function () {
     $('#quick').hide();
     api('POST', '/api/chats/' + active + '/photo/', fd)
       .done(function (r) {
-        rendered[r.message.id] = true;
-        var $new = $(bubbleHtml(r.message));
-        $new.find('.bubble').css('animation', 'none');
-        $new.data('msg', r.message);
-        $row.replaceWith($new);
-        if (r.message.id > lastId) lastId = r.message.id;
+        placeSent($row, r.message);
         loadList();
       })
       .fail(function () { $row.remove(); });
@@ -379,26 +521,20 @@ $(function () {
     if (!window.DarlovaCall) return showToast('Calls are still loading. Try again.', 'hourglass-split');
     DarlovaCall.start(active, this.id === 'videoCallBtn', activeUser);
   });
-  function react($row) {
-    var m = $row.data('msg');
+  function react($row, emoji) {
+    var m = $row && $row.data('msg');
     if (!m || m.mine || m.deleted) return;
-    api('POST', '/api/messages/' + m.id + '/react/', { emoji: '❤️' }).done(function (r) {
+    api('POST', '/api/messages/' + m.id + '/react/', { emoji: emoji || '❤️' }).done(function (r) {
       applyChanges([{ id: m.id, reaction: r.reaction, deleted: false }]);
     });
   }
-  $('#chatBody').on('click', '.t-react', function (e) {
-    e.stopPropagation();
-    react($(this).closest('.msg-row'));
-  });
-  $('#chatBody').on('dblclick', '.msg-row.them .bubble', function () { react($(this).closest('.msg-row')); });
-  $('#chatBody').on('click', '.t-unsend', function (e) {
-    e.stopPropagation();
-    var $row = $(this).closest('.msg-row'), m = $row.data('msg');
+  function unsend(m) {
     if (!m || m.pending || !confirm('Unsend this message? It will be removed for both of you.')) return;
     api('POST', '/api/messages/' + m.id + '/unsend/').done(function () {
       applyChanges([{ id: m.id, reaction: '', deleted: true }]);
+      if (editing && editing.id === m.id) cancelEdit();
     });
-  });
+  }
   $('#chatBody').on('click', '.reply-quote', function (e) {
     e.stopPropagation();
     var $t = $('#chatBody .msg-row[data-id="' + $(this).data('jump') + '"]');

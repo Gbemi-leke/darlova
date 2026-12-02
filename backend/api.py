@@ -269,6 +269,7 @@ def _msg(m, me, read_receipts_ok):
         "deleted": m.is_deleted,
         "reply": reply,
         "reaction": m.reaction,
+        "edited": bool(m.edited_at) and not m.is_deleted,
         "at": m.created_at.isoformat(),
         "read": bool(m.read_at) and mine and read_receipts_ok,
     }
@@ -355,8 +356,10 @@ def chat_messages(request, match_id):
     # Reactions / unsends on older messages: send the recent window so the page can refresh them.
     changed = []
     if not full:
-        recent = match.visible_messages(me).filter(Q(is_deleted=True) | ~Q(reaction="")).order_by("-id")[:50]
-        changed = [{"id": m.pk, "reaction": m.reaction, "deleted": m.is_deleted} for m in recent]
+        recent = match.visible_messages(me).filter(
+            Q(is_deleted=True) | ~Q(reaction="") | Q(edited_at__isnull=False)).order_by("-id")[:50]
+        changed = [{"id": m.pk, "reaction": m.reaction, "deleted": m.is_deleted,
+                    "edited": bool(m.edited_at), "body": "" if m.is_deleted else m.body} for m in recent]
 
     return ok(
         messages=[_msg(m, me, receipts_ok) for m in msgs],
@@ -425,9 +428,69 @@ def message_react(request, msg_id):
     if not msg.match.has(request.user) or msg.sender_id == request.user.pk or msg.is_deleted:
         raise ValueError("You can only react to messages you received.")
     emoji = str(body(request).get("emoji", "❤️"))[:8]
+    if emoji not in REACTIONS:
+        raise ValueError("Pick one of the reactions.")
     msg.reaction = "" if msg.reaction == emoji else emoji
     msg.save(update_fields=["reaction"])
     return ok(reaction=msg.reaction)
+
+
+REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+EDIT_MINUTES = 15  # like WhatsApp: you can fix a message for 15 minutes after sending it
+
+
+@require_POST
+@api
+def message_edit(request, msg_id):
+    msg = get_object_or_404(Message.objects.select_related("match"), pk=msg_id, sender=request.user)
+    if msg.is_deleted or msg.call or (msg.image and not msg.body):
+        raise ValueError("This message can't be edited.")
+    if timezone.now() - msg.created_at > timedelta(minutes=EDIT_MINUTES):
+        raise ValueError(f"Messages can only be edited for {EDIT_MINUTES} minutes after sending.")
+    text = str(body(request).get("body", "")).strip()
+    if not text:
+        raise ValueError("Type the new message.")
+    text = text[:2000]
+    if text != msg.body:
+        msg.body, msg.edited_at = text, timezone.now()
+        msg.save(update_fields=["body", "edited_at"])
+    return ok(message=_msg(msg, request.user, False))
+
+
+@require_POST
+@api
+def message_forward(request, msg_id):
+    """Send a copy of a message (text or photo) to other chats."""
+    from django.core.files.base import ContentFile
+    msg = get_object_or_404(Message.objects.select_related("match"), pk=msg_id)
+    me = request.user
+    if not msg.match.has(me) or msg.is_deleted or msg.call or not msg.match.visible_messages(me).filter(pk=msg.pk).exists():
+        raise ValueError("This message can't be forwarded.")
+    ids = body(request).get("match_ids") or []
+    if not isinstance(ids, list) or not ids:
+        raise ValueError("Pick at least one chat.")
+    targets = list(Match.for_user(me).filter(pk__in=[int(i) for i in ids[:5]]))
+    if not targets:
+        raise ValueError("Pick at least one chat.")
+    image_bytes = None
+    if msg.image:
+        with msg.image.open("rb") as f:
+            image_bytes = f.read()
+    sent = 0
+    for match in targets:
+        other = match.other(me)
+        if services.is_blocked(me, other):
+            continue
+        new = Message(match=match, sender=me, body=msg.body)
+        if image_bytes:
+            new.image.save("forwarded.jpg", ContentFile(image_bytes), save=False)
+        new.save()
+        Match.objects.filter(pk=match.pk).update(last_message_at=new.created_at)
+        services.notify(other, "msg", f"{me.display_name} sent you a message", actor=me,
+                        link=f"/messages/?id={match.pk}", push_body=msg.body[:120] or "📷 Photo",
+                        push_tag=f"chat-{match.pk}")
+        sent += 1
+    return ok(sent=sent)
 
 
 @require_POST

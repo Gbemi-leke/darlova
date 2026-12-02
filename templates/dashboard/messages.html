@@ -99,6 +99,14 @@
         </div>
         <button type="button" class="btn-close" id="replyCancel" aria-label="Cancel reply"></button>
       </div>
+      <div class="reply-bar" id="editBar" hidden>
+        <i class="bi bi-pencil-fill text-brand"></i>
+        <div class="flex-grow-1 min-w-0">
+          <div class="small fw-bold text-brand">Editing message</div>
+          <div class="small text-muted-2 text-truncate" id="editText"></div>
+        </div>
+        <button type="button" class="btn-close" id="editCancel" aria-label="Cancel editing"></button>
+      </div>
       <div class="emoji-pop glass-strong" id="emojiPop"></div>
       <form class="d-flex gap-2 align-items-center" id="sendForm">
         <button type="button" class="btn btn-glass btn-icon" id="emojiBtn" aria-label="Emoji">
@@ -125,6 +133,39 @@
 
 {% block modals %}
 {% include "dashboard/partials/report_modal.html" %}
+<!-- Message menu (tap or hold a message) -->
+<div class="msg-menu" id="msgMenu" hidden>
+  <div class="msg-menu-inner">
+    <div class="msg-menu-reacts" id="menuReacts"></div>
+    <div class="msg-menu-preview" id="menuPreview"></div>
+    <div class="msg-menu-list glass-strong">
+      <button type="button" data-act="reply"><i class="bi bi-reply"></i>Reply</button>
+      <button type="button" data-act="forward"><i class="bi bi-forward"></i>Forward</button>
+      <button type="button" data-act="copy"><i class="bi bi-copy"></i>Copy</button>
+      <button type="button" data-act="edit"><i class="bi bi-pencil"></i>Edit</button>
+      <button type="button" data-act="unsend" class="danger"><i class="bi bi-trash3"></i>Unsend</button>
+    </div>
+  </div>
+</div>
+<!-- Forward to other chats -->
+<div class="modal fade" id="forwardModal" tabindex="-1" aria-labelledby="forwardTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content glass-strong">
+      <div class="modal-header border-0">
+        <h5 class="modal-title" id="forwardTitle">Forward to…</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body pt-0">
+        <input type="search" class="form-control mb-3" id="forwardSearch" placeholder="Search chats" aria-label="Search chats">
+        <div class="forward-list" id="forwardList"></div>
+      </div>
+      <div class="modal-footer border-0">
+        <span class="small text-muted-2 me-auto" id="forwardCount">Pick up to 5 chats</span>
+        <button type="button" class="btn btn-brand" id="forwardSend" disabled><i class="bi bi-send-fill me-1"></i>Send</button>
+      </div>
+    </div>
+  </div>
+</div>
 <!-- Full-screen photo viewer -->
 <div class="photo-viewer" id="photoViewer" hidden>
   <button type="button" class="btn-close btn-close-white" id="photoViewerClose" aria-label="Close"></button>

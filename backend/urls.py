@@ -50,6 +50,8 @@ urlpatterns = [
     path("api/calls/<int:call_id>/ring/", api.call_ring, name="api_call_ring"),
     path("api/messages/<int:msg_id>/react/", api.message_react, name="api_message_react"),
     path("api/messages/<int:msg_id>/unsend/", api.message_unsend, name="api_message_unsend"),
+    path("api/messages/<int:msg_id>/edit/", api.message_edit, name="api_message_edit"),
+    path("api/messages/<int:msg_id>/forward/", api.message_forward, name="api_message_forward"),
 
     path("api/profile/", api.profile_save, name="api_profile"),
     path("api/photos/", api.photo_upload, name="api_photo_upload"),
