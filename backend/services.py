@@ -238,8 +238,14 @@ def notify(user, kind, text, actor=None, link="", push_body=None, push_tag=None)
         title = PUSH_TITLES.get(kind, "Darlova")
         body = {"like": "Open Darlova to see who.", "super": "Someone really wants to meet you. Open Darlova to see who."}.get(kind, text)
     c = unread_counts(user)
-    push.send(user, title, body, url=link or "/notifications/", tag=push_tag or kind,
-              badge_count=c["unread_messages"] + c["unread_notifications"], urgent=kind in ("msg", "match"))
+    urgent = kind in ("msg", "match")
+    send = lambda: push.send(user, title, body, url=link or "/notifications/", tag=push_tag or kind,  # noqa: E731
+                             badge_count=c["unread_messages"] + c["unread_notifications"], urgent=urgent,
+                             # messages and matches go out right away inside the request: on shared hosting a
+                             # background thread can sit paused until the next visit, which made them arrive late
+                             sync=urgent)
+    # after the database change is saved, so a slow push never holds the database lock
+    transaction.on_commit(send)
 
 
 @transaction.atomic

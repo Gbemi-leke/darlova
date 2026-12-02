@@ -34,7 +34,7 @@ def _send(subs, payload, ttl=60 * 60 * 24, urgency="normal"):
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
                 vapid_claims={"sub": settings.VAPID_SUBJECT},
                 ttl=ttl,
-                timeout=10,
+                timeout=6,
                 # "high" wakes a sleeping phone straight away (calls, messages); "normal" can be held back to save battery
                 headers={"Urgency": urgency},
             )
